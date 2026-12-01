@@ -6,15 +6,24 @@ import (
 	"math"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf16"
 )
 
 var conversionTools = []Tool{
-	{Name: "manage_conversions", Writes: true, ReadonlyActions: []string{"get_event_settings", "get_insights"}, Handler: manageConversions},
+	{Name: "manage_conversions", Writes: true, ReadonlyActions: conversionReadonlyActions, Handler: manageConversions},
 	{Name: "send_conversions", Writes: true, Handler: sendConversions},
 }
+
+var (
+	conversionReadonlyActions = []string{"get_event_settings", "get_insights", "list_pixels", "list_events"}
+	conversionClientTypes     = []string{"web"}
+	conversionInsightLevels   = []string{"campaign", "ad_group", "ad"}
+	conversionGranularities   = []string{"none", "daily"}
+	conversionBreakdowns      = []string{"country", "device"}
+)
 
 var conversionActionSources = []string{"web", "mobile_app", "offline", "physical_store", "phone_call", "email", "other"}
 
@@ -34,7 +43,45 @@ var conversionEventDataTypes = map[string]string{
 	"trial_started":          "plan_enrollment",
 }
 
-var conversionUserFields = []string{"email_sha256", "external_id_sha256", "country", "city", "zip_code", "ip_address", "user_agent", "obref"}
+type conversionUserRule struct {
+	valid func(string) bool
+	msg   string
+}
+
+var (
+	conversionHashRule = conversionUserRule{conversionHashRE.MatchString, "a lowercase 64-character SHA-256 hex hash"}
+	conversionTextRule = conversionUserRule{func(s string) bool { return strings.TrimSpace(s) != "" && len(utf16.Encode([]rune(s))) <= 128 }, "a non-empty string up to 128 characters"}
+	conversionZipRule  = conversionUserRule{conversionZipRE.MatchString, "1-32 letters, numbers, spaces, or hyphens"}
+	conversionGeoRule  = conversionUserRule{conversionCountryRE.MatchString, "a two-letter ISO country code"}
+)
+
+// conversionUserLists maps each plural user list field to its singular form
+// ("" when none) and the rule its values follow.
+var conversionUserLists = map[string]struct {
+	singular string
+	rule     conversionUserRule
+}{
+	"emails_sha256":        {"email_sha256", conversionHashRule},
+	"external_ids_sha256":  {"external_id_sha256", conversionHashRule},
+	"phone_numbers_sha256": {"", conversionHashRule},
+	"first_names_sha256":   {"", conversionHashRule},
+	"last_names_sha256":    {"", conversionHashRule},
+	"regions":              {"", conversionTextRule},
+	"cities":               {"city", conversionTextRule},
+	"postal_codes":         {"zip_code", conversionZipRule},
+	"countries":            {"country", conversionGeoRule},
+}
+
+const conversionMaxUserListValues = 3
+
+// conversionRawPII lists key fragments that signal unhashed personal data.
+var conversionRawPII = []struct{ fragment, label, hint string }{
+	{"email", "email addresses", "email_sha256"},
+	{"phone", "phone numbers", "phone_numbers_sha256"},
+	{"external", "external IDs", "external_id_sha256"},
+	{"first_name", "first names", "first_names_sha256"},
+	{"last_name", "last names", "last_names_sha256"},
+}
 
 var conversionEventDataFields = map[string][]string{
 	"contents":        {"type", "amount", "currency", "contents"},
@@ -43,15 +90,17 @@ var conversionEventDataFields = map[string][]string{
 	"custom":          {"type", "plan_id", "amount", "currency", "contents"},
 }
 
-var conversionContentFields = []string{"id", "name", "content_type", "quantity", "amount", "currency"}
+var conversionContentFields = []string{"id", "group_id", "name", "content_type", "quantity", "amount", "currency", "variant_dict"}
 
 var (
 	conversionHashRE        = regexp.MustCompile(`^[a-f0-9]{64}$`)
-	conversionCustomNameRE  = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
+	conversionCustomNameRE  = regexp.MustCompile(`^[a-z0-9]([a-z0-9_-]{0,62}[a-z0-9])?$`)
 	conversionEmailRE       = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 	conversionCountryRE     = regexp.MustCompile(`^[A-Za-z]{2}$`)
 	conversionZipRE         = regexp.MustCompile(`^[A-Za-z0-9 -]{1,32}$`)
 	conversionCurrencyRE    = regexp.MustCompile(`^[A-Z]{3}$`)
+	conversionGAIDRE        = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	conversionSourceRE      = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 	conversionEventTypeList = func() string {
 		names := make([]string, 0, len(conversionEventDataTypes))
 		for name := range conversionEventDataTypes {
@@ -75,6 +124,19 @@ func conversionIsInt(v any) bool {
 func conversionIsString(v any, re *regexp.Regexp) bool {
 	s, ok := v.(string)
 	return ok && re.MatchString(s)
+}
+
+func conversionIsStringMap(v any) bool {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, item := range m {
+		if _, isStr := item.(string); !isStr {
+			return false
+		}
+	}
+	return true
 }
 
 func conversionNonEmpty(v any) bool {
@@ -104,8 +166,8 @@ func sourceIDsPayload(value any) ([]string, error) {
 
 func manageConversions(ctx context.Context, s *Server, a Args) (string, error) {
 	action := a.StrOr("action", "undefined")
-	if s.Config.Readonly && action != "get_event_settings" && action != "get_insights" {
-		return "", UserError("OPENAI_ADS_MCP_READONLY=1 permits only get_event_settings and get_insights for manage_conversions.")
+	if s.Config.Readonly && !slices.Contains(conversionReadonlyActions, action) {
+		return "", errorf("OPENAI_ADS_MCP_READONLY=1 permits only %s for manage_conversions.", strings.Join(conversionReadonlyActions, ", "))
 	}
 	c, err := s.client(ctx)
 	if err != nil {
@@ -116,9 +178,9 @@ func manageConversions(ctx context.Context, s *Server, a Args) (string, error) {
 		if err := validateNonEmpty("name", a["name"], 3, 1000); err != nil {
 			return "", err
 		}
-		clientType := any("web")
-		if a.Has("client_type") {
-			clientType = a["client_type"]
+		clientType := a.StrOr("client_type", "web")
+		if err := validateOption("client_type", clientType, conversionClientTypes...); err != nil {
+			return "", err
 		}
 		out, err := c.Post(ctx, "/conversions/pixels", map[string]any{"name": a["name"], "client_type": clientType}, "")
 		if err != nil {
@@ -134,7 +196,7 @@ func manageConversions(ctx context.Context, s *Server, a Args) (string, error) {
 			return "", err
 		}
 		return ok(out), nil
-	case "get_event_settings":
+	case "get_event_settings", "list_pixels":
 		limit := a.Num("limit", 20)
 		if err := validateIntRange("limit", limit, 1, 500); err != nil {
 			return "", err
@@ -145,7 +207,27 @@ func manageConversions(ctx context.Context, s *Server, a Args) (string, error) {
 			"before": a["before"],
 			"order":  a.StrOr("order", "desc"),
 		})
-		out, err := c.Get(ctx, "/conversions/event_settings", params)
+		path := "/conversions/event_settings"
+		if action == "list_pixels" {
+			path = "/conversions/pixels"
+		}
+		out, err := c.Get(ctx, path, params)
+		if err != nil {
+			return "", err
+		}
+		return ok(out), nil
+	case "list_events":
+		if err := requireID(a, "pixel_id"); err != nil {
+			return "", err
+		}
+		params := map[string]any{"pid": a.Str("pixel_id")}
+		if a.Has("limit") {
+			if err := validateIntRange("limit", a.Num("limit", 0), 1, 50); err != nil {
+				return "", err
+			}
+			params["limit"] = formatNumber(a.Num("limit", 0))
+		}
+		out, err := c.Get(ctx, "/conversions/events", params)
 		if err != nil {
 			return "", err
 		}
@@ -153,31 +235,96 @@ func manageConversions(ctx context.Context, s *Server, a Args) (string, error) {
 	case "set_event_settings":
 		return setEventSettings(ctx, c, a)
 	case "get_insights":
-		if err := validateNonEmpty("aggregation_level", a["aggregation_level"], 1, 100); err != nil {
-			return "", err
-		}
-		timeRanges, err := coerceStringList(a["time_ranges"], "time_ranges")
+		body, err := conversionInsightsBody(a)
 		if err != nil {
 			return "", err
 		}
-		entityIDs, err := coerceStringList(a["entity_ids"], "entity_ids")
-		if err != nil {
-			return "", err
-		}
-		if len(timeRanges) == 0 || len(entityIDs) == 0 {
-			return "", UserError("time_ranges and entity_ids are required for get_insights.")
-		}
-		out, err := c.Post(ctx, "/conversions/insights", map[string]any{
-			"aggregation_level": a["aggregation_level"],
-			"time_ranges":       timeRanges,
-			"entity_ids":        entityIDs,
-		}, "")
+		out, err := c.Post(ctx, "/conversions/insights", body, "")
 		if err != nil {
 			return "", err
 		}
 		return ok(out), nil
 	}
 	return "", errorf("Unknown action: %s", action)
+}
+
+func conversionInsightsBody(a Args) (map[string]any, error) {
+	level := a.Str("aggregation_level")
+	if err := validateOption("aggregation_level", level, conversionInsightLevels...); err != nil {
+		return nil, err
+	}
+	timeRanges, err := oneTimeRange(a["time_ranges"])
+	if err != nil {
+		return nil, err
+	}
+	if timeRanges == nil {
+		return nil, UserError("time_ranges is required for get_insights: one time range object.")
+	}
+	body, err := attributionOptions(a)
+	if err != nil {
+		return nil, err
+	}
+	body["aggregation_level"] = level
+	body["time_ranges"] = timeRanges
+	entityIDs, err := coerceStringList(a["entity_ids"], "entity_ids")
+	if err != nil {
+		return nil, err
+	}
+	if a.Has("group_by_entity") {
+		if _, isBool := a["group_by_entity"].(bool); !isBool {
+			return nil, UserError("group_by_entity must be a boolean.")
+		}
+		body["group_by_entity"] = a["group_by_entity"]
+	}
+	if len(entityIDs) == 0 && a["group_by_entity"] != false {
+		return nil, UserError("entity_ids is required unless group_by_entity is false.")
+	}
+	if len(entityIDs) > 0 {
+		body["entity_ids"] = entityIDs
+	}
+	for key, allowed := range map[string][]string{"time_granularity": conversionGranularities, "breakdown": conversionBreakdowns} {
+		if a.Has(key) {
+			if err := validateOption(key, a.Str(key), allowed...); err != nil {
+				return nil, err
+			}
+			body[key] = a.Str(key)
+		}
+	}
+	if a.Has("include_zero_rows") {
+		if _, isBool := a["include_zero_rows"].(bool); !isBool {
+			return nil, UserError("include_zero_rows must be a boolean.")
+		}
+		body["include_zero_rows"] = a["include_zero_rows"]
+	}
+	include, err := coerceStringList(a["include"], "include")
+	if err != nil {
+		return nil, err
+	}
+	if unknown := insightUnknown(include, []string{"attributed_events"}); len(unknown) > 0 {
+		return nil, errorf("Invalid include: %s. Allowed values: attributed_events.", strings.Join(unknown, ", "))
+	}
+	if include != nil {
+		body["include"] = include
+	}
+	if a.Has("event_names") {
+		names, err := coerceStringList(a["event_names"], "event_names")
+		if err != nil {
+			return nil, err
+		}
+		if len(names) < 1 || len(names) > 500 {
+			return nil, UserError("event_names must contain 1-500 names.")
+		}
+		for _, name := range names {
+			if len(utf16.Encode([]rune(name))) > 256 {
+				return nil, UserError("event_names entries must be at most 256 characters.")
+			}
+		}
+		if !slices.Contains(include, "attributed_events") {
+			return nil, UserError(`event_names requires include=["attributed_events"].`)
+		}
+		body["event_names"] = names
+	}
+	return body, nil
 }
 
 func setEventSettings(ctx context.Context, c API, a Args) (string, error) {
@@ -226,7 +373,7 @@ func validateCustomEventName(value any, name string) error {
 	}
 	normalized := strings.TrimSpace(value.(string))
 	if !conversionCustomNameRE.MatchString(normalized) {
-		return errorf("%s must use lowercase letters, numbers, underscores, or dashes and be 1-64 characters.", name)
+		return errorf("%s must use lowercase letters, numbers, underscores, or dashes, start and end with a letter or number, and be 1-64 characters.", name)
 	}
 	if _, builtIn := conversionEventDataTypes[normalized]; builtIn && normalized != "custom" {
 		return errorf("%s must not reuse a built-in event name.", name)
@@ -242,38 +389,37 @@ func validateUserData(user any, index int) error {
 	if !ok {
 		return errorf("events[%d].user must be an object.", index)
 	}
+	singles := map[string]conversionUserRule{}
+	for _, list := range conversionUserLists {
+		if list.singular != "" {
+			singles[list.singular] = list.rule
+		}
+	}
 	for _, key := range conversionSortedKeys(m) {
 		value := m[key]
-		lower := strings.ToLower(key)
-		if strings.Contains(lower, "phone") {
-			return errorf("events[%d].user must not include phone numbers or phone hashes.", index)
-		}
-		if key == "email" {
-			return errorf("events[%d].user must not include raw email addresses. Send email_sha256.", index)
-		}
-		if key != "external_id_sha256" && strings.Contains(lower, "external") {
-			return errorf("events[%d].user must not include raw external IDs. Send external_id_sha256.", index)
-		}
-		if !insightContains(conversionUserFields, key) {
-			return errorf("events[%d].user contains unsupported field '%s'.", index, key)
-		}
 		s, isStr := value.(string)
+		if rule, single := singles[key]; single {
+			if !isStr || !rule.valid(s) {
+				return errorf("events[%d].user.%s must be %s.", index, key, rule.msg)
+			}
+			continue
+		}
+		if list, plural := conversionUserLists[key]; plural {
+			items, isList := value.([]any)
+			if !isList || len(items) > conversionMaxUserListValues {
+				return errorf("events[%d].user.%s must be a list of at most %d values.", index, key, conversionMaxUserListValues)
+			}
+			for _, item := range items {
+				if str, isStr := item.(string); !isStr || !list.rule.valid(str) {
+					return errorf("events[%d].user.%s values must be %s.", index, key, list.rule.msg)
+				}
+			}
+			continue
+		}
 		switch key {
-		case "email_sha256", "external_id_sha256":
-			if !isStr || conversionEmailRE.MatchString(s) || !conversionHashRE.MatchString(s) {
-				return errorf("events[%d].user.%s must be a lowercase 64-character SHA-256 hex hash.", index, key)
-			}
-		case "country":
-			if !conversionIsString(value, conversionCountryRE) {
-				return errorf("events[%d].user.country must be a two-letter ISO country code.", index)
-			}
-		case "city":
-			if !isStr || strings.TrimSpace(s) == "" || len(utf16.Encode([]rune(s))) > 128 {
-				return errorf("events[%d].user.city must be a non-empty string up to 128 characters.", index)
-			}
-		case "zip_code":
-			if !conversionIsString(value, conversionZipRE) {
-				return errorf("events[%d].user.zip_code must be 1-32 letters, numbers, spaces, or hyphens.", index)
+		case "android_advertising_id":
+			if !conversionIsString(value, conversionGAIDRE) {
+				return errorf("events[%d].user.android_advertising_id must be a GAID in UUID format.", index)
 			}
 		case "ip_address":
 			if _, err := netip.ParseAddr(s); !isStr || err != nil {
@@ -287,6 +433,27 @@ func validateUserData(user any, index int) error {
 			if !conversionNonEmpty(value) {
 				return errorf("events[%d].user.obref must be a non-empty opaque browser reference.", index)
 			}
+		default:
+			lower := strings.ToLower(key)
+			for _, pii := range conversionRawPII {
+				if strings.Contains(lower, pii.fragment) {
+					return errorf("events[%d].user must not include raw %s. Send %s.", index, pii.label, pii.hint)
+				}
+			}
+			return errorf("events[%d].user contains unsupported field '%s'.", index, key)
+		}
+	}
+	for key, list := range conversionUserLists {
+		if list.singular == "" || m[list.singular] == nil {
+			continue
+		}
+		merged := map[any]bool{m[list.singular]: true}
+		items, _ := m[key].([]any)
+		for _, item := range items {
+			merged[item] = true
+		}
+		if len(merged) > conversionMaxUserListValues {
+			return errorf("events[%d].user.%s and %s must contain at most %d unique values together.", index, list.singular, key, conversionMaxUserListValues)
 		}
 	}
 	return nil
@@ -334,6 +501,14 @@ func validateEventData(eventType string, value any, index int) error {
 			if !insightContains(conversionContentFields, key) {
 				return errorf("events[%d].data.contents[%d] contains unsupported field '%s'.", index, i, key)
 			}
+		}
+		for _, key := range []string{"id", "group_id", "name", "content_type"} {
+			if v, has := content[key]; has && !conversionNonEmpty(v) {
+				return errorf("events[%d].data.contents[%d].%s must be a non-empty string.", index, i, key)
+			}
+		}
+		if v, has := content["variant_dict"]; has && !conversionIsStringMap(v) {
+			return errorf("events[%d].data.contents[%d].variant_dict must be an object with string keys and values.", index, i)
 		}
 		if q, has := content["quantity"]; has && !conversionIsInt(q) {
 			return errorf("events[%d].data.contents[%d].quantity must be an integer.", index, i)
@@ -399,6 +574,9 @@ func validateConversionEvents(value any) ([]any, error) {
 			return nil, UserError("events include a timestamp more than 10 minutes in the future.")
 		}
 		ev := Args(event)
+		if _, isBool := event["opt_out"].(bool); ev.Has("opt_out") && !isBool {
+			return nil, errorf("events[%d].opt_out must be a boolean.", index)
+		}
 		actionSource := ev.Str("action_source")
 		if ev.Has("action_source") && !insightContains(conversionActionSources, actionSource) {
 			sorted := append([]string(nil), conversionActionSources...)
@@ -424,7 +602,15 @@ func sendConversions(ctx context.Context, s *Server, a Args) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	body := map[string]any{"validate_only": a.True("validate_only"), "events": events}
+	if a.Has("integration_source") {
+		source := strings.ToLower(strings.TrimSpace(a.Str("integration_source")))
+		if !conversionSourceRE.MatchString(source) {
+			return "", UserError("integration_source must be 1-64 ASCII letters, numbers, periods, underscores, or hyphens, starting with a letter or number.")
+		}
+		body["integration_source"] = source
+	}
 	return s.apiCall(ctx, func(c API) (map[string]any, error) {
-		return c.PostConversions(ctx, a.Str("pixel_id"), events, a.True("validate_only"))
+		return c.PostConversions(ctx, a.Str("pixel_id"), body)
 	})
 }

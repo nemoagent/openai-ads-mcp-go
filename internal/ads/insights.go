@@ -3,17 +3,22 @@ package ads
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"regexp"
+	"slices"
 	"strings"
 )
 
 var insightTools = []Tool{
 	{Name: "get_insights", Handler: getInsights},
+	{Name: "get_agent_insights", Handler: getAgentInsights},
+	{Name: "get_hotel_insights", Handler: getHotelInsights},
 }
 
 var (
 	insightScopes          = []string{"account", "campaign", "ad_group", "ad"}
 	insightGranularities   = []string{"hourly", "daily", "monthly", "none"}
-	insightSegments        = []string{"product", "country", "device"}
+	insightSegments        = []string{"product", "country", "device", "platform", "hotel"}
 	insightFilterOperators = []string{"IN", "GREATER_THAN", "LESS_THAN"}
 	insightAggregation     = map[string][]string{
 		"account":  {"ad_account", "campaign", "ad_group", "ad"},
@@ -21,10 +26,41 @@ var (
 		"ad_group": {"ad_group", "ad"},
 		"ad":       {"ad"},
 	}
-	insightGroupOrderValues = []string{"ad_account", "campaign", "ad_group", "ad", "product", "country", "device"}
+	insightGroupOrderValues = []string{"ad_account", "campaign", "ad_group", "ad", "product", "country", "device", "platform"}
 	insightIncludes         = []string{"zero_impression_items", "zero_impression_products"}
 	insightTimeRangeTypes   = []string{"unix_range", "hour_range", "date_range"}
+	attributionTimeBases    = []string{"ad_event_time", "conversion_time"}
+	attributionWindows      = []struct {
+		key     string
+		allowed []float64
+	}{
+		{"attribution_window_days", []float64{7, 14, 30}},
+		{"view_through_attribution_window_days", []float64{0, 1}},
+	}
 )
+
+// attributionOptions validates the click/view window and time basis shared by
+// delivery and conversion insights; absent values are left to API defaults.
+func attributionOptions(a Args) (map[string]any, error) {
+	out := map[string]any{}
+	for _, w := range attributionWindows {
+		if !a.Has(w.key) {
+			continue
+		}
+		n := a.Num(w.key, 0)
+		if !slices.Contains(w.allowed, n) {
+			return nil, errorf("%s must be one of %v.", w.key, w.allowed)
+		}
+		out[w.key] = n
+	}
+	if a.Has("attribution_time_basis") {
+		if err := validateOption("attribution_time_basis", a.Str("attribution_time_basis"), attributionTimeBases...); err != nil {
+			return nil, err
+		}
+		out["attribution_time_basis"] = a.Str("attribution_time_basis")
+	}
+	return out, nil
+}
 
 func insightContains(list []string, value string) bool {
 	for _, item := range list {
@@ -225,6 +261,18 @@ func getInsights(ctx context.Context, s *Server, a Args) (string, error) {
 	if len(segments) > 1 {
 		return "", UserError("segments supports at most one value.")
 	}
+	attribution, err := attributionOptions(a)
+	if err != nil {
+		return "", err
+	}
+	if insightFirst(segments) == "hotel" {
+		if scope != "account" {
+			return "", UserError("The hotel segment is only available for account scope.")
+		}
+		if len(attribution) > 0 {
+			return "", UserError("Hotel insights reject explicit attribution settings.")
+		}
+	}
 	if len(segments) > 0 {
 		if unknown := insightUnknown(segments, insightSegments); len(unknown) > 0 {
 			return "", errorf("Invalid segments: %s.", strings.Join(unknown, ", "))
@@ -306,6 +354,7 @@ func getInsights(ctx context.Context, s *Server, a Args) (string, error) {
 	if a.Has("aggregation_level") {
 		params["aggregation_level"] = aggregationLevel
 	}
+	maps.Copy(params, attribution)
 	for key, list := range map[string][]string{
 		"time_ranges":                  timeRanges,
 		"segments":                     segments,
@@ -324,4 +373,134 @@ func getInsights(ctx context.Context, s *Server, a Args) (string, error) {
 		return "", err
 	}
 	return okSized(out, a.StrOr("response_format", "concise"), "Use after or before cursors, narrow time_range, or request fewer fields."), nil
+}
+
+func getAgentInsights(ctx context.Context, s *Server, a Args) (string, error) {
+	windowDays := a.Num("window_days", 7)
+	if !slices.Contains([]float64{1, 7, 14, 30}, windowDays) {
+		return "", UserError("window_days must be one of 1, 7, 14, 30.")
+	}
+	return s.apiCall(ctx, func(c API) (map[string]any, error) {
+		return c.Get(ctx, "/ad_account/agent_insights", map[string]any{"window_days": formatNumber(windowDays)})
+	})
+}
+
+var (
+	hotelGranularities = []string{"none", "daily", "monthly"}
+	hotelBreakdowns    = []string{"campaign", "ad_group", "ad"}
+	hotelSortFields    = []string{"impressions", "clicks", "spend", "ctr", "cpc", "cpm"}
+	hotelPagingKeys    = []string{"time_granularity", "breakdown", "include_zero_activity", "sort_field", "sort_direction", "limit", "after", "include_total_count"}
+	hotelIDLists       = []string{"campaign_ids", "ad_group_ids", "ad_ids"}
+	hotelDateRE        = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+)
+
+func hotelInventoryItems(value any) ([]string, error) {
+	encoded, err := jsonQueryList(value, "inventory_items")
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range encoded {
+		parsed, err := insightParseItem(item)
+		if err != nil {
+			return nil, err
+		}
+		if !isNonEmptyString(parsed["inventory_feed_id"]) || !isNonEmptyString(parsed["inventory_item_id"]) {
+			return nil, UserError("Each inventory_items entry must include inventory_feed_id and inventory_item_id.")
+		}
+	}
+	return encoded, nil
+}
+
+func isNonEmptyString(v any) bool {
+	s, ok := v.(string)
+	return ok && s != ""
+}
+
+// getHotelInsights reads Hotel-property insights (enrolled accounts only), or
+// the daily timeseries of the same selection when timeseries is true.
+func getHotelInsights(ctx context.Context, s *Server, a Args) (string, error) {
+	timeseries := a.True("timeseries")
+	path := "/ad_account/hotel_insights"
+	if timeseries {
+		path += "/timeseries"
+		for _, key := range hotelPagingKeys {
+			if a.Has(key) {
+				return "", errorf("%s is not supported with timeseries.", key)
+			}
+		}
+	}
+	for _, key := range []string{"start_date", "end_date"} {
+		if !hotelDateRE.MatchString(a.Str(key)) {
+			return "", errorf("%s is required as YYYY-MM-DD.", key)
+		}
+	}
+	params := map[string]any{"start_date": a.Str("start_date"), "end_date": a.Str("end_date")}
+	for _, key := range hotelIDLists {
+		ids, err := coerceStringList(a[key], key)
+		if err != nil {
+			return "", err
+		}
+		if len(ids) > 2000 {
+			return "", errorf("%s accepts at most 2000 ids.", key)
+		}
+		if ids != nil {
+			params[key] = ids
+		}
+	}
+	items, err := hotelInventoryItems(a["inventory_items"])
+	if err != nil {
+		return "", err
+	}
+	if len(items) > 2000 {
+		return "", UserError("inventory_items accepts at most 2000 entries.")
+	}
+	if items != nil {
+		params["inventory_items"] = items
+	}
+	filters, err := validateFilters(a["filters"])
+	if err != nil {
+		return "", err
+	}
+	if filters != nil {
+		params["filters"] = filters
+	}
+	if !timeseries {
+		for key, allowed := range map[string][]string{
+			"time_granularity": hotelGranularities,
+			"breakdown":        hotelBreakdowns,
+			"sort_field":       hotelSortFields,
+			"sort_direction":   {"asc", "desc"},
+		} {
+			if !a.Has(key) {
+				continue
+			}
+			if err := validateOption(key, a.Str(key), allowed...); err != nil {
+				return "", err
+			}
+			params[key] = a.Str(key)
+		}
+		if a.Has("limit") {
+			if err := validateIntRange("limit", a.Num("limit", 0), 1, 2000); err != nil {
+				return "", err
+			}
+			params["limit"] = formatNumber(a.Num("limit", 0))
+		}
+		if len([]rune(a.Str("after"))) > 8192 {
+			return "", UserError("after must be at most 8192 characters.")
+		}
+		for _, key := range []string{"after", "include_zero_activity", "include_total_count"} {
+			if a.Has(key) {
+				params[key] = a[key]
+			}
+		}
+	}
+	c, err := s.client(ctx)
+	if err != nil {
+		return "", err
+	}
+	out, err := c.Get(ctx, path, params)
+	if err != nil {
+		return "", err
+	}
+	return okSized(out, "detailed", "Use after cursors, a narrower date range, or filters."), nil
 }

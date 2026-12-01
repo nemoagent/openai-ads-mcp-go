@@ -1,0 +1,167 @@
+[
+ {
+  "name": "manage_conversions",
+  "description": "Manage conversion setup and reporting. Actions: create_pixel (web only), create_api_key, list_pixels, list_events (recent sampled Pixel events for a pixel_id, up to 50), get_event_settings, set_event_settings, get_insights (POST /conversions/insights; goal conversion totals, optional attributed event details). Pixel/API-key/event-stream access can require account enablement (404 Not found). Read-only mode allows only get_event_settings, get_insights, list_pixels, list_events.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "create_pixel",
+      "create_api_key",
+      "list_pixels",
+      "list_events",
+      "get_event_settings",
+      "set_event_settings",
+      "get_insights"
+     ]
+    },
+    "name": {
+     "type": "string",
+     "description": "create_pixel/create_api_key: 3-1000 characters. set_event_settings: event setting name."
+    },
+    "client_type": {
+     "type": "string",
+     "enum": [
+      "web"
+     ],
+     "default": "web",
+     "description": "create_pixel: only web is supported."
+    },
+    "event_type": {
+     "type": "string",
+     "description": "set_event_settings: standard event type or custom."
+    },
+    "custom_event_name": {
+     "type": "string",
+     "description": "set_event_settings: required for custom; lowercase letters, numbers, _ or -, 1-64 chars."
+    },
+    "attribution_window_days": {
+     "type": "integer",
+     "description": "set_event_settings: click window, at least 1. For get_insights: 7, 14, or 30 (default 30)."
+    },
+    "source_ids": {
+     "description": "set_event_settings: pixel source ids (the pixel's id, not pixel_id)."
+    },
+    "pixel_id": {
+     "type": "string",
+     "description": "list_events: Pixel ID (pixel_id from create_pixel)."
+    },
+    "aggregation_level": {
+     "type": "string",
+     "enum": [
+      "campaign",
+      "ad_group",
+      "ad"
+     ],
+     "description": "get_insights: row entity."
+    },
+    "time_ranges": {
+     "description": "get_insights: exactly one time range object (unix_range/hour_range/date_range, or JSON string); full account-timezone days, exclusive end, at most 365 days."
+    },
+    "entity_ids": {
+     "description": "get_insights: IDs at the aggregation level; required unless group_by_entity is false."
+    },
+    "group_by_entity": {
+     "type": "boolean",
+     "description": "get_insights: default true; false combines entities and reports under the ad account ID."
+    },
+    "time_granularity": {
+     "type": "string",
+     "enum": [
+      "none",
+      "daily"
+     ],
+     "description": "get_insights: default none (period totals)."
+    },
+    "breakdown": {
+     "type": "string",
+     "enum": [
+      "country",
+      "device"
+     ],
+     "description": "get_insights"
+    },
+    "attribution_time_basis": {
+     "type": "string",
+     "enum": [
+      "ad_event_time",
+      "conversion_time"
+     ],
+     "description": "get_insights: default ad_event_time; conversion_time has limited non-goal event coverage."
+    },
+    "view_through_attribution_window_days": {
+     "type": "integer",
+     "enum": [
+      0,
+      1
+     ],
+     "description": "get_insights: view window; 0 excludes views. Default 1."
+    },
+    "include": {
+     "description": "get_insights: [\"attributed_events\"] adds nested event details."
+    },
+    "event_names": {
+     "description": "get_insights: 1-500 event names (needs include attributed_events); filters nested details only."
+    },
+    "include_zero_rows": {
+     "type": "boolean",
+     "description": "get_insights: default true; false (with attributed_events) keeps rows with goal count, sales, or selected events."
+    },
+    "limit": {
+     "type": "integer",
+     "default": 20,
+     "description": "Page size: 1-500 for get_event_settings/list_pixels, 1-50 for list_events."
+    },
+    "after": {
+     "type": "string"
+    },
+    "before": {
+     "type": "string"
+    },
+    "order": {
+     "type": "string",
+     "enum": [
+      "asc",
+      "desc"
+     ],
+     "default": "desc",
+     "description": "get_event_settings/list_pixels ordering."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "send_conversions",
+  "description": "Send up to 1000 server-side conversion events to the Conversions API (bzr.openai.com) after local privacy-safe validation. Never send raw PII: user fields are SHA-256 hashes (emails_sha256, external_ids_sha256, phone_numbers_sha256, first_names_sha256, last_names_sha256; max 3 per list) plus raw regions, cities, postal_codes, countries, android_advertising_id, obref, ip_address, user_agent. Timestamps must be within the last 7 days and at most 10 minutes ahead. Use validate_only=true to test a batch without ingesting it; one bad event fails the whole batch.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "pixel_id": {
+     "type": "string",
+     "description": "Pixel ID (pixel_id from create_pixel)."
+    },
+    "events": {
+     "description": "Events: {id, type, timestamp_ms, data{type,amount,currency,contents[{id,group_id,name,content_type,quantity,amount,currency,variant_dict}],plan_id}, user?, action_source?, source_url? (required for web), oppref?, custom_event_name? (custom), opt_out?}."
+    },
+    "validate_only": {
+     "type": "boolean",
+     "default": false
+    },
+    "integration_source": {
+     "type": "string",
+     "description": "Stable partner/integration identifier: 1-64 ASCII letters, numbers, ., _, -; starts with letter or number. Applies to the whole batch."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "pixel_id"
+   ]
+  }
+ }
+]

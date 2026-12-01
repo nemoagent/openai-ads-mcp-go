@@ -1,0 +1,229 @@
+[
+ {
+  "name": "get_insights",
+  "description": "Get delivery insights (impressions, clicks, spend, conversions...) for account, campaign, ad group, or ad scope. Supports fields, filters, sort, one segment (product, country, device, platform; hotel for enrolled accounts at account scope), one time range, attribution windows, and cursor pagination. Read-only.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "account",
+      "campaign",
+      "ad_group",
+      "ad"
+     ]
+    },
+    "entity_id": {
+     "type": "string",
+     "description": "Campaign, ad group, or ad ID; required unless scope is account."
+    },
+    "time_granularity": {
+     "type": "string",
+     "enum": [
+      "hourly",
+      "daily",
+      "monthly",
+      "none"
+     ],
+     "default": "daily",
+     "description": "Segmented requests support none, daily, monthly."
+    },
+    "aggregation_level": {
+     "type": "string",
+     "enum": [
+      "ad_account",
+      "campaign",
+      "ad_group",
+      "ad"
+     ],
+     "description": "Row entity; must be the scope level or lower."
+    },
+    "time_range": {
+     "description": "One time range object: {type: unix_range (start,end seconds) | hour_range (since,until YYYY-MM-DDTHH) | date_range (since,until YYYY-MM-DD), timezone?}. Include at least one bound."
+    },
+    "segments": {
+     "description": "At most one of: product, country, device, platform, hotel. platform splits by ChatGPT app/web (delivery metrics only; request fields[]=platform). hotel needs Hotel reporting enrollment, account scope, no explicit attribution settings."
+    },
+    "override_segment_group_order": {
+     "description": "Exactly the aggregation_level and the requested segment (product, country, device, platform), each once, to reorder grouping."
+    },
+    "includes": {
+     "description": "At most one of: zero_impression_items (no segments), zero_impression_products (segments=product, product first in override order)."
+    },
+    "fields": {
+     "description": "Canonical field names to project, e.g. impressions, clicks, spend, platform, product.item_id."
+    },
+    "filters": {
+     "description": "Objects {field, operator: IN|GREATER_THAN|LESS_THAN, value}, ANDed."
+    },
+    "sort": {
+     "description": "Objects {field, direction: asc|desc}."
+    },
+    "attribution_window_days": {
+     "type": "integer",
+     "enum": [
+      7,
+      14,
+      30
+     ],
+     "description": "Click attribution window. Default 30."
+    },
+    "view_through_attribution_window_days": {
+     "type": "integer",
+     "enum": [
+      0,
+      1
+     ],
+     "description": "View attribution window; 0 excludes views. Default 1."
+    },
+    "attribution_time_basis": {
+     "type": "string",
+     "enum": [
+      "ad_event_time",
+      "conversion_time"
+     ],
+     "description": "Date by ad interaction (default) or conversion."
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 2000,
+     "default": 20
+    },
+    "after": {
+     "type": "string"
+    },
+    "before": {
+     "type": "string"
+    },
+    "response_format": {
+     "type": "string",
+     "enum": [
+      "concise",
+      "detailed"
+     ],
+     "default": "concise"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "scope"
+   ]
+  }
+ },
+ {
+  "name": "get_agent_insights",
+  "description": "Get conversation count, average user turns per conversation, and return visits for the account's published Sponsored Business Agent (latest UTC report window, partially observed conversations; not ad-attributed). 404 means no published agent. Read-only.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "window_days": {
+     "type": "integer",
+     "enum": [
+      1,
+      7,
+      14,
+      30
+     ],
+     "default": 7
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "get_hotel_insights",
+  "description": "Get Hotel-property insights (impressions, clicks, spend, ctr, cpc, cpm) for accounts enrolled in Hotel reporting, or daily timeseries totals with timeseries=true. Property conversions and geography breakdowns are unsupported; spend and cost rates are settled-only. Read-only.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "start_date": {
+     "type": "string",
+     "description": "Inclusive YYYY-MM-DD in the account timezone."
+    },
+    "end_date": {
+     "type": "string",
+     "description": "Inclusive YYYY-MM-DD in the account timezone, not later than today."
+    },
+    "campaign_ids": {
+     "description": "Up to 2000 campaign IDs (list or comma-separated string)."
+    },
+    "ad_group_ids": {
+     "description": "Up to 2000 ad group IDs."
+    },
+    "ad_ids": {
+     "description": "Up to 2000 ad IDs."
+    },
+    "inventory_items": {
+     "description": "Up to 2000 exact feed/property pairs: objects {inventory_feed_id, inventory_item_id}."
+    },
+    "filters": {
+     "description": "Objects {field, operator, value}, ANDed. Text fields hotel_name, hotel_brand, hotel_category, hotel_city, hotel_region, hotel_country_code take IN with string arrays; impressions, clicks, spend, ctr, cpc, cpm take GREATER_THAN/LESS_THAN with numbers."
+    },
+    "timeseries": {
+     "type": "boolean",
+     "default": false,
+     "description": "Return daily totals across the selected properties (GET /ad_account/hotel_insights/timeseries) instead of property rows; paging, granularity, breakdown, and sort options are then not allowed."
+    },
+    "time_granularity": {
+     "type": "string",
+     "enum": [
+      "none",
+      "daily",
+      "monthly"
+     ]
+    },
+    "breakdown": {
+     "type": "string",
+     "enum": [
+      "campaign",
+      "ad_group",
+      "ad"
+     ],
+     "description": "Expand properties into hierarchy rows; parent metrics repeat on child rows, do not sum them."
+    },
+    "include_zero_activity": {
+     "type": "boolean",
+     "description": "Include active properties without activity."
+    },
+    "sort_field": {
+     "type": "string",
+     "enum": [
+      "impressions",
+      "clicks",
+      "spend",
+      "ctr",
+      "cpc",
+      "cpm"
+     ]
+    },
+    "sort_direction": {
+     "type": "string",
+     "enum": [
+      "asc",
+      "desc"
+     ]
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 2000,
+     "description": "Maximum property/time-bucket groups."
+    },
+    "after": {
+     "type": "string",
+     "description": "Cursor from a previous page."
+    },
+    "include_total_count": {
+     "type": "boolean"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "start_date",
+    "end_date"
+   ]
+  }
+ }
+]

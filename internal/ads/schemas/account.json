@@ -1,0 +1,224 @@
+[
+ {
+  "name": "get_account",
+  "description": "Get the authenticated OpenAI Ads account. Use this first to verify that OPENAI_ADS_API_KEY works and to read account id, name, brand names, url, status, timezone, currency, and review state.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {}
+  }
+ },
+ {
+  "name": "list_ad_accounts",
+  "description": "List ad accounts accessible to the authenticated API key (cursor pagination).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 500,
+     "default": 20
+    },
+    "after": {
+     "type": "string",
+     "description": "Cursor: return items after this id."
+    },
+    "before": {
+     "type": "string",
+     "description": "Cursor: return items before this id."
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "manage_account",
+  "description": "Change the ad account: update_brand (brand metadata), activate, or pause. activate lets the account serve and spend: only use it when the user explicitly asks. For update_brand, `name` sets all three names and cannot be combined with legal_name, account_name or brand_name.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "update_brand",
+      "activate",
+      "pause"
+     ]
+    },
+    "name": {
+     "type": "string",
+     "description": "Legacy name; sets legal_name, account_name and brand_name together."
+    },
+    "legal_name": {
+     "type": "string"
+    },
+    "account_name": {
+     "type": "string"
+    },
+    "brand_name": {
+     "type": "string"
+    },
+    "url": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 2048,
+     "description": "Brand website URL."
+    },
+    "favicon_file_id": {
+     "type": "string",
+     "description": "File id of an uploaded favicon."
+    }
+   },
+   "required": [
+    "action"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "manage_spend_limits",
+  "description": "Account spending limits (creating/editing requires a postpaid invoice billing account). Actions: list (also returns `revision`, daily_limits and earliest start dates; readonly-safe), create_window / update_window / delete_window (date-range limits: inclusive start_date, exclusive end_date), set_daily / delete_daily (repeating per-day cap; needs expected_revision from the latest list). Amounts are budget_usd in account currency; above the configured ceiling needs confirm_budget=true. delete_* removes protection: confirm with the user.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "list",
+      "create_window",
+      "update_window",
+      "delete_window",
+      "set_daily",
+      "delete_daily"
+     ]
+    },
+    "window_id": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "Window id (update_window, delete_window) or Daily rule id (set_daily: null creates a new non-overlapping rule, omit only for legacy singleton upsert; delete_daily: omit only when at most one active or upcoming rule exists)."
+    },
+    "start_date": {
+     "type": "string",
+     "description": "YYYY-MM-DD. Required for create_window. For set_daily: activation date, defaults to earliest_daily_start_date on first creation; omit when editing.",
+     "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "end_date": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+     "description": "Exclusive end date YYYY-MM-DD. Required for create_window. For set_daily: omit to keep the existing end, null for no end."
+    },
+    "budget_usd": {
+     "type": "number",
+     "minimum": 0,
+     "description": "Limit amount (window total, or per day for set_daily). Required for create_window and set_daily."
+    },
+    "confirm_budget": {
+     "type": "boolean",
+     "description": "Confirm an amount above the configured budget ceiling."
+    },
+    "name": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 256,
+     "description": "Window label (null clears on update_window)."
+    },
+    "io_id": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 256,
+     "description": "Insertion order id (null clears on update_window)."
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "set_daily / delete_daily: `revision` from the latest list response (0 when absent)."
+    }
+   },
+   "required": [
+    "action"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "list_audit_logs",
+  "description": "List audit logs (who changed what) for the ad account, newest first by default. Filters: campaign_id (includes its ad groups and ads), ad_group_id (includes its ads), ad_id, actor_id (who made the change), start_time/end_time (inclusive Unix seconds).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100,
+     "default": 20
+    },
+    "after": {
+     "type": "string",
+     "description": "Cursor: return items after this id."
+    },
+    "before": {
+     "type": "string",
+     "description": "Cursor: return items before this id."
+    },
+    "order": {
+     "type": "string",
+     "enum": [
+      "asc",
+      "desc"
+     ],
+     "default": "desc"
+    },
+    "campaign_id": {
+     "type": "string"
+    },
+    "ad_group_id": {
+     "type": "string"
+    },
+    "ad_id": {
+     "type": "string"
+    },
+    "actor_id": {
+     "type": "string",
+     "description": "Id of the actor who made the change, not the affected user."
+    },
+    "start_time": {
+     "type": "integer",
+     "minimum": 946684800,
+     "maximum": 4102444800,
+     "description": "Inclusive start, Unix seconds."
+    },
+    "end_time": {
+     "type": "integer",
+     "minimum": 946684800,
+     "maximum": 4102444800,
+     "description": "Inclusive end, Unix seconds."
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "create_api_key",
+  "description": "Create a new API key scoped to the ad account. The response contains the key secret: treat it as a credential and only create keys when the user asks.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "key_name": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Optional label for the key."
+    }
+   },
+   "additionalProperties": false
+  }
+ }
+]

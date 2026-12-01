@@ -57,8 +57,8 @@ func TestWriteEndpoints(t *testing.T) {
 		{"manage_conversions", map[string]any{"action": "create_api_key", "name": "Server key"}, "/conversions/api_keys", "", map[string]any{"name": "Server key"}},
 		{"manage_conversions", map[string]any{"action": "set_event_settings", "name": "Purchase", "event_type": "order_created", "attribution_window_days": 7, "source_ids": []any{"src_1"}},
 			"/conversions/event_settings", "", map[string]any{"name": "Purchase", "event_type": "order_created", "attribution_window_days": 7.0, "source_ids": []string{"src_1"}}},
-		{"manage_conversions", map[string]any{"action": "get_insights", "aggregation_level": "campaign", "time_ranges": []any{"2026-06-01:2026-06-07"}, "entity_ids": []any{"camp_1"}},
-			"/conversions/insights", "", map[string]any{"aggregation_level": "campaign", "time_ranges": []string{"2026-06-01:2026-06-07"}, "entity_ids": []string{"camp_1"}}},
+		{"manage_conversions", map[string]any{"action": "get_insights", "aggregation_level": "campaign", "time_ranges": []any{map[string]any{"type": "date_range", "since": "2026-06-01", "until": "2026-06-07"}}, "entity_ids": []any{"camp_1"}},
+			"/conversions/insights", "", map[string]any{"aggregation_level": "campaign", "time_ranges": []string{`{"since":"2026-06-01","type":"date_range","until":"2026-06-07"}`}, "entity_ids": []string{"camp_1"}}},
 	}
 	for _, tc := range tests {
 		s, f := newTestServer(Config{})

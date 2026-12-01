@@ -2,6 +2,7 @@ package ads
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -46,7 +47,7 @@ func TestToolsListOrderAndCount(t *testing.T) {
 	for _, tool := range AllTools() {
 		want = append(want, tool.Name)
 	}
-	if len(got) != 27 || !reflect.DeepEqual(got, want) {
+	if len(want) != 45 || !reflect.DeepEqual(got, want) {
 		t.Fatalf("tools = %v (%d), want upstream order %v", got, len(got), want)
 	}
 }
@@ -58,12 +59,23 @@ func TestReadonlyMode(t *testing.T) {
 	for _, tool := range listTools(t, cs) {
 		byName[tool.Name] = tool
 	}
-	if len(byName) != 13 {
-		t.Fatalf("readonly registers %d tools, want 13", len(byName))
+	want := map[string]bool{}
+	for _, tool := range AllTools() {
+		if !tool.Writes || len(tool.ReadonlyActions) > 0 {
+			want[tool.Name] = true
+		}
 	}
-	for _, hidden := range []string{"create_campaign", "update_campaign", "set_campaign_state", "build_campaign", "send_conversions", "upload_creative", "manage_audience", "bulk_ab_test_hints"} {
-		if byName[hidden] != nil {
-			t.Errorf("%s must be hidden in readonly mode", hidden)
+	if len(want) != 27 {
+		t.Fatalf("expected readonly set has %d tools, want 27", len(want))
+	}
+	for name := range byName {
+		if !want[name] {
+			t.Errorf("%s must be hidden in readonly mode", name)
+		}
+	}
+	for name := range want {
+		if byName[name] == nil {
+			t.Errorf("%s must be registered in readonly mode", name)
 		}
 	}
 	mc := byName["manage_conversions"]
@@ -79,7 +91,7 @@ func TestReadonlyMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "OPENAI_ADS_MCP_READONLY=1 permits only get_event_settings and get_insights") {
+	if !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "OPENAI_ADS_MCP_READONLY=1 permits only get_event_settings, get_insights, list_pixels, list_events") {
 		t.Fatalf("create_pixel not rejected: %+v", res)
 	}
 	if len(f.calls) != 0 {
@@ -326,7 +338,7 @@ func TestSendConversions(t *testing.T) {
 			t.Fatalf("send failed: %v", out)
 		}
 		got := f.last(t)
-		if got.Method != "conversions" || got.Params["pid"] != "px_1" || got.ValidateOnly != validateOnly || len(got.Events) != 1 {
+		if got.Method != "conversions" || got.Params["pid"] != "px_1" || got.Body["validate_only"] != validateOnly || len(got.Body["events"].([]any)) != 1 {
 			t.Errorf("validate_only=%v: call = %+v", validateOnly, got)
 		}
 	}
@@ -394,5 +406,46 @@ func TestHTTPBaseURLOverrideBlocked(t *testing.T) {
 	s.Config.AllowBaseOverride = true
 	if _, err := s.client(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSchemasMatchTools(t *testing.T) {
+	files, err := toolSchemas.ReadDir("schemas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schemas := map[string]schemaEntry{}
+	for _, f := range files {
+		raw, err := toolSchemas.ReadFile("schemas/" + f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var entries []schemaEntry
+		if err := json.Unmarshal(raw, &entries); err != nil {
+			t.Fatalf("%s: %v", f.Name(), err)
+		}
+		for _, e := range entries {
+			if _, dup := schemas[e.Name]; dup {
+				t.Errorf("duplicate schema for %s", e.Name)
+			}
+			schemas[e.Name] = e
+		}
+	}
+	for _, tool := range AllTools() {
+		e, ok := schemas[tool.Name]
+		if !ok {
+			t.Errorf("tool %s has no schema", tool.Name)
+			continue
+		}
+		delete(schemas, tool.Name)
+		var sch struct {
+			Type string `json:"type"`
+		}
+		if strings.TrimSpace(e.Description) == "" || json.Unmarshal(e.InputSchema, &sch) != nil || sch.Type != "object" {
+			t.Errorf("tool %s: empty description or non-object input schema", tool.Name)
+		}
+	}
+	for name := range schemas {
+		t.Errorf("schema %s has no tool", name)
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -211,7 +213,7 @@ func TestPostConversions(t *testing.T) {
 		http: &http.Client{Transport: rewriteTransport{srv.Client().Transport, srvURL.Host}}}
 
 	status = 200
-	if _, err := c.PostConversions(t.Context(), "px 1", []any{map[string]any{"id": "e"}}, true); err != nil {
+	if _, err := c.PostConversions(t.Context(), "px 1", map[string]any{"validate_only": true, "events": []any{map[string]any{"id": "e"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if gotURL.Path != "/v1/events" || gotURL.Query().Get("pid") != "px 1" || body != `{"events":[{"id":"e"}],"validate_only":true}` {
@@ -222,7 +224,7 @@ func TestPostConversions(t *testing.T) {
 	}
 
 	status = 400
-	_, err := c.PostConversions(t.Context(), "px_1", nil, false)
+	_, err := c.PostConversions(t.Context(), "px_1", map[string]any{"validate_only": false, "events": nil})
 	if err == nil || err.Error() != "API error (400): HTTP 400" {
 		t.Fatalf("conversion error details must be redacted, got %v", err)
 	}
@@ -243,5 +245,41 @@ func TestNewClientValidation(t *testing.T) {
 	c, err := NewClient("k", "https://x/v1/", Config{})
 	if err != nil || c.baseURL != "https://x/v1" {
 		t.Errorf("trailing slash: %v %v", c, err)
+	}
+}
+
+func TestClientPatchDeleteUpload(t *testing.T) {
+	var method, path, ctype, body string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		method, path, ctype, body = r.Method, r.URL.Path, r.Header.Get("Content-Type"), string(raw)
+		_, _ = w.Write([]byte(`{"id":"x"}`))
+	}))
+	defer srv.Close()
+	c := testClient(srv, 0)
+
+	if _, err := c.Patch(t.Context(), "/ads/a1", map[string]any{"name": "n"}); err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPatch || path != "/v1/ads/a1" || body != `{"name":"n"}` || ctype != "application/json" {
+		t.Errorf("patch: %s %s %s %s", method, path, ctype, body)
+	}
+	if _, err := c.Delete(t.Context(), "/ads/a1"); err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodDelete || path != "/v1/ads/a1" || body != "" {
+		t.Errorf("delete: %s %s %q", method, path, body)
+	}
+
+	file := filepath.Join(t.TempDir(), "a.txt")
+	if err := os.WriteFile(file, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.UploadFile(t.Context(), "/upload", file, map[string]string{"b": "2", "a": "1"}); err != nil {
+		t.Fatal(err)
+	}
+	ia, ib, ifile := strings.Index(body, `name="a"`), strings.Index(body, `name="b"`), strings.Index(body, `name="file"`)
+	if !(ia >= 0 && ia < ib && ib < ifile) {
+		t.Errorf("fields must precede the file in sorted order: %s", body)
 	}
 }

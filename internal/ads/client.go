@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -41,8 +42,10 @@ func (e *APIError) Error() string { return e.Detail }
 type API interface {
 	Get(ctx context.Context, path string, params map[string]any) (map[string]any, error)
 	Post(ctx context.Context, path string, body map[string]any, idempotencyKey string) (map[string]any, error)
-	UploadFile(ctx context.Context, path, filePath string) (map[string]any, error)
-	PostConversions(ctx context.Context, pixelID string, events []any, validateOnly bool) (map[string]any, error)
+	Patch(ctx context.Context, path string, body map[string]any) (map[string]any, error)
+	Delete(ctx context.Context, path string) (map[string]any, error)
+	UploadFile(ctx context.Context, path, filePath string, fields map[string]string) (map[string]any, error)
+	PostConversions(ctx context.Context, pixelID string, body map[string]any) (map[string]any, error)
 }
 
 type Client struct {
@@ -89,13 +92,39 @@ func (c *Client) Post(ctx context.Context, path string, body map[string]any, ide
 	return c.do(ctx, c.baseURL, http.MethodPost, path, nil, raw, "application/json", idempotencyKey, false)
 }
 
-func (c *Client) UploadFile(ctx context.Context, path, filePath string) (map[string]any, error) {
+func (c *Client) Patch(ctx context.Context, path string, body map[string]any) (map[string]any, error) {
+	if body == nil {
+		body = map[string]any{}
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	return c.do(ctx, c.baseURL, http.MethodPatch, path, nil, raw, "application/json", "", false)
+}
+
+func (c *Client) Delete(ctx context.Context, path string) (map[string]any, error) {
+	return c.do(ctx, c.baseURL, http.MethodDelete, path, nil, nil, "", "", false)
+}
+
+// UploadFile posts a multipart form; fields are written before the file part.
+func (c *Client) UploadFile(ctx context.Context, path, filePath string, fields map[string]string) (map[string]any, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
 		return nil, err
 	}
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if err := w.WriteField(k, fields[k]); err != nil {
+			return nil, err
+		}
+	}
 	part, err := w.CreateFormFile("file", filepath.Base(filePath))
 	if err != nil {
 		return nil, err
@@ -109,8 +138,8 @@ func (c *Client) UploadFile(ctx context.Context, path, filePath string) (map[str
 	return c.do(ctx, c.baseURL, http.MethodPost, path, nil, buf.Bytes(), w.FormDataContentType(), "", false)
 }
 
-func (c *Client) PostConversions(ctx context.Context, pixelID string, events []any, validateOnly bool) (map[string]any, error) {
-	raw, err := json.Marshal(map[string]any{"validate_only": validateOnly, "events": events})
+func (c *Client) PostConversions(ctx context.Context, pixelID string, body map[string]any) (map[string]any, error) {
+	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}

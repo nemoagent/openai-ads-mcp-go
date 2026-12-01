@@ -14,8 +14,7 @@ type call struct {
 	Params, Body map[string]any
 	Key          string
 	File         string
-	Events       []any
-	ValidateOnly bool
+	Fields       map[string]string
 }
 
 // fakeAPI records calls and replays canned responses (map[string]any or error)
@@ -46,12 +45,20 @@ func (f *fakeAPI) Post(_ context.Context, path string, body map[string]any, key 
 	return f.next(call{Method: "post", Path: path, Body: body, Key: key})
 }
 
-func (f *fakeAPI) UploadFile(_ context.Context, path, file string) (map[string]any, error) {
-	return f.next(call{Method: "upload", Path: path, File: file})
+func (f *fakeAPI) Patch(_ context.Context, path string, body map[string]any) (map[string]any, error) {
+	return f.next(call{Method: "PATCH", Path: path, Body: body})
 }
 
-func (f *fakeAPI) PostConversions(_ context.Context, pixelID string, events []any, validateOnly bool) (map[string]any, error) {
-	return f.next(call{Method: "conversions", Path: "/events", Params: map[string]any{"pid": pixelID}, Events: events, ValidateOnly: validateOnly})
+func (f *fakeAPI) Delete(_ context.Context, path string) (map[string]any, error) {
+	return f.next(call{Method: "DELETE", Path: path})
+}
+
+func (f *fakeAPI) UploadFile(_ context.Context, path, file string, fields map[string]string) (map[string]any, error) {
+	return f.next(call{Method: "upload", Path: path, File: file, Fields: fields})
+}
+
+func (f *fakeAPI) PostConversions(_ context.Context, pixelID string, body map[string]any) (map[string]any, error) {
+	return f.next(call{Method: "conversions", Path: "/events", Params: map[string]any{"pid": pixelID}, Body: body})
 }
 
 func (f *fakeAPI) last(t *testing.T) call {

@@ -2,7 +2,7 @@ package ads
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -22,10 +22,10 @@ const instructions = "Typed MCP tools for OpenAI's Advertiser API. Use get_accou
 	"  4. Conversion event ingestion never logs user data. Validate batches before sending them."
 
 // toolSchemas holds names, descriptions and input schemas of every tool,
-// kept identical to the upstream TypeScript server.
+// one JSON file per tool group.
 //
-//go:embed tools.json
-var toolSchemas []byte
+//go:embed schemas/*.json
+var toolSchemas embed.FS
 
 type schemaEntry struct {
 	Name        string          `json:"name"`
@@ -116,12 +116,19 @@ func (s *Server) annotations(t Tool) *mcp.ToolAnnotations {
 func (s *Server) MCP() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "OpenAI Ads", Version: Version}, &mcp.ServerOptions{Instructions: instructions})
 	schemas := map[string]schemaEntry{}
-	var entries []schemaEntry
-	if err := json.Unmarshal(toolSchemas, &entries); err != nil {
-		panic(err)
-	}
-	for _, e := range entries {
-		schemas[e.Name] = e
+	files, _ := toolSchemas.ReadDir("schemas")
+	for _, f := range files {
+		raw, err := toolSchemas.ReadFile("schemas/" + f.Name())
+		if err != nil {
+			panic(err)
+		}
+		var entries []schemaEntry
+		if err := json.Unmarshal(raw, &entries); err != nil {
+			panic(f.Name() + ": " + err.Error())
+		}
+		for _, e := range entries {
+			schemas[e.Name] = e
+		}
 	}
 	for _, t := range AllTools() {
 		if !s.registered(t) {
@@ -200,7 +207,7 @@ func isErrorText(text string) bool {
 // AllTools lists every tool in the upstream order.
 func AllTools() []Tool {
 	var out []Tool
-	for _, group := range [][]Tool{accountTools, campaignTools, adGroupTools, adTools, insightTools, audienceTools, conversionTools, helperTools} {
+	for _, group := range [][]Tool{accountTools, campaignTools, adGroupTools, adTools, insightTools, audienceTools, conversionTools, feedTools, leadTools, partnerTools, helperTools} {
 		out = append(out, group...)
 	}
 	return out

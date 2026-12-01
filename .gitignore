@@ -1,0 +1,7 @@
+# built binary
+/openai-ads-mcp
+
+# coverage
+*.out
+coverage.*
+cover.*

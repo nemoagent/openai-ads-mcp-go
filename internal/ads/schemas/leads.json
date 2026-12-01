@@ -1,0 +1,61 @@
+[
+ {
+  "name": "list_lead_sync_subscriptions",
+  "description": "Read lead-sync (webhook lead delivery) subscriptions. Pass ad_account_id to list the account's subscription, or subscription_id to get one.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ad_account_id": {
+     "type": "string",
+     "description": "List mode."
+    },
+    "subscription_id": {
+     "type": "string",
+     "description": "Get mode."
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "manage_lead_sync_subscriptions",
+  "description": "Create or delete a lead-sync subscription. create provisions lead delivery to an https webhook and returns a signing_secret (shown once, save it). delete is DESTRUCTIVE and stops lead delivery. A generated idempotency_key is returned in the create response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "create",
+      "delete"
+     ]
+    },
+    "ad_account_id": {
+     "type": "string",
+     "description": "create."
+    },
+    "destination_url": {
+     "type": "string",
+     "description": "create: https:// URL, up to 2048 chars.",
+     "maxLength": 2048
+    },
+    "signing_secret": {
+     "type": "string",
+     "description": "create: optional whsec_ secret (50 chars); omitted = generated."
+    },
+    "idempotency_key": {
+     "type": "string",
+     "description": "create: reuse on retry; generated when omitted and returned in the response as idempotency_key."
+    },
+    "subscription_id": {
+     "type": "string",
+     "description": "delete."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "action"
+   ]
+  }
+ }
+]

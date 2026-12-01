@@ -1,0 +1,65 @@
+[
+ {
+  "name": "get_partner_data_upload",
+  "description": "Get the status of a partner-data upload (GET /partner_data/uploads/{id}).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "upload_id": {
+     "type": "string",
+     "description": "pdu_ followed by 32 lowercase hex characters.",
+     "pattern": "^pdu_[0-9a-f]{32}$"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "upload_id"
+   ]
+  }
+ },
+ {
+  "name": "create_partner_data_upload",
+  "description": "Register a partner-data Parquet upload and get a presigned upload_url, upload_method and upload_headers. This server does not send the file: upload it yourself to upload_url with those headers, then poll get_partner_data_upload.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "data_type": {
+     "type": "string",
+     "enum": [
+      "identity_graph"
+     ]
+    },
+    "snapshot_date": {
+     "type": "string",
+     "description": "YYYY-MM-DD.",
+     "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "file_name": {
+     "type": "string",
+     "description": "A .parquet name, up to 200 chars.",
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.parquet$",
+     "maxLength": 200
+    },
+    "file_size_bytes": {
+     "type": "integer",
+     "description": "1 to 107374182400.",
+     "minimum": 1,
+     "maximum": 107374182400
+    },
+    "sha256": {
+     "type": "string",
+     "description": "Lowercase hex SHA-256 of the file.",
+     "pattern": "^[0-9a-f]{64}$"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "data_type",
+    "snapshot_date",
+    "file_name",
+    "file_size_bytes",
+    "sha256"
+   ]
+  }
+ }
+]

@@ -1,0 +1,340 @@
+[
+ {
+  "name": "list_feeds",
+  "description": "List product/hotel feeds of the ad account (GET /feeds). Defaults to Product inventory; pass inventory_type=hotel for Hotel feeds.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "limit": {
+     "type": "integer",
+     "description": "1-500.",
+     "minimum": 1,
+     "maximum": 500
+    },
+    "after": {
+     "type": "string",
+     "description": "Cursor: pass last_id of the previous page."
+    },
+    "before": {
+     "type": "string",
+     "description": "Cursor: pass first_id to page backwards."
+    },
+    "include_product_count": {
+     "type": "boolean",
+     "description": "Add the product count to each feed (can stay 0 while the first upload processes)."
+    },
+    "inventory_type": {
+     "type": "string",
+     "description": "product (default) or hotel."
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "get_feed",
+  "description": "Read one feed. view=settings (default): name, countries, is_search_eligible_respected. view=sftp_access: SFTP access details and state. view=review_status: product review decisions (requires is_approved; the false page holds pending and rejected items).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "feed_id": {
+     "type": "string"
+    },
+    "view": {
+     "type": "string",
+     "enum": [
+      "settings",
+      "sftp_access",
+      "review_status"
+     ],
+     "default": "settings"
+    },
+    "is_approved": {
+     "type": "boolean",
+     "description": "review_status only: true lists approved products, false lists pending and rejected ones."
+    },
+    "include_rejection_reasons": {
+     "type": "boolean",
+     "description": "review_status only: add rejection_reasons (limit must then be <= 100)."
+    },
+    "limit": {
+     "type": "integer",
+     "description": "review_status only. Default 20.",
+     "minimum": 1,
+     "maximum": 500
+    },
+    "after": {
+     "type": "string",
+     "description": "Cursor: pass last_id of the previous page."
+    },
+    "before": {
+     "type": "string",
+     "description": "Cursor: pass first_id to page backwards."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "feed_id"
+   ]
+  }
+ },
+ {
+  "name": "list_feed_uploads",
+  "description": "List recent feed upload history with status and diagnostics (GET /feeds/uploads). Check it after sending a catalog over SFTP; filter by feed_id.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "feed_id": {
+     "type": "string",
+     "description": "Only uploads of this feed."
+    },
+    "inventory_type": {
+     "type": "string",
+     "description": "product (default) or hotel."
+    },
+    "paginate": {
+     "type": "boolean",
+     "description": "Enable cursor pagination (first_id/last_id/has_more)."
+    },
+    "limit": {
+     "type": "integer",
+     "description": "1-100.",
+     "minimum": 1,
+     "maximum": 100
+    },
+    "after": {
+     "type": "string",
+     "description": "Cursor: pass last_id of the previous page."
+    },
+    "before": {
+     "type": "string",
+     "description": "Cursor: pass first_id to page backwards."
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "query_feed_items",
+  "description": "Preview items of a feed that match ad group filters (read-only). mode=products (default): POST /feeds/{id}/products/query, Product feeds. mode=items: POST /feeds/{id}/items/query, Product and Hotel feeds, native fields and review_status. Returns data plus total_count and matched_count; page with after=last_id.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "feed_id": {
+     "type": "string"
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "products",
+      "items"
+     ],
+     "default": "products"
+    },
+    "filters": {
+     "type": "array",
+     "description": "All clauses must match. Send [] for the whole feed. Hotel feeds support country, region, city, category and ads_metadata.<key>.",
+     "items": {
+      "type": "object",
+      "properties": {
+       "field": {
+        "type": "string",
+        "description": "e.g. brand, category, price, item ID, ads_metadata.<key>"
+       },
+       "operator": {
+        "type": "string",
+        "enum": [
+         "in",
+         "not_in",
+         "gt",
+         "gte",
+         "lt",
+         "lte",
+         "contains",
+         "not_contains",
+         "starts_with"
+        ]
+       },
+       "values": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Strings, also for numbers."
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "field",
+       "operator",
+       "values"
+      ]
+     }
+    },
+    "limit": {
+     "type": "integer",
+     "description": "1-500. API default 20.",
+     "minimum": 1,
+     "maximum": 500
+    },
+    "after": {
+     "type": "string",
+     "description": "Cursor: last_id of the previous page."
+    },
+    "include_rejection_reasons": {
+     "type": "boolean",
+     "description": "mode=items only: add rejection_reason per item."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "feed_id"
+   ]
+  }
+ },
+ {
+  "name": "manage_feeds",
+  "description": "Create and change feeds. Actions: create (name, optional countries; Hotel: inventory_type=hotel and schema_profile=hotel_property_v1 plus idempotency_key), update_settings (name, is_search_eligible_respected, is_full_refresh), archive (DESTRUCTIVE; fails while a non-archived campaign or ad group uses the feed), set_sftp_access (creates or REPLACES SFTP credentials; a password is returned once, save it), activate_sftp, pause_sftp, update_products (Delta API: price/availability/title of existing variants; amounts are minor units, 8999 = 89.99 USD). The catalog file itself is uploaded by the user over SFTP, not by this server.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "create",
+      "update_settings",
+      "archive",
+      "set_sftp_access",
+      "activate_sftp",
+      "pause_sftp",
+      "update_products"
+     ]
+    },
+    "feed_id": {
+     "type": "string",
+     "description": "All actions except create."
+    },
+    "name": {
+     "type": "string",
+     "description": "create (required) / update_settings; 1-255 chars."
+    },
+    "countries": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "create: catalog countries, e.g. [\"US\"]."
+    },
+    "inventory_type": {
+     "type": "string",
+     "description": "create: product or hotel."
+    },
+    "schema_profile": {
+     "type": "string",
+     "description": "create: e.g. hotel_property_v1 for Hotel feeds."
+    },
+    "idempotency_key": {
+     "type": "string",
+     "description": "create: reuse on retry; required by the API for Hotel feeds."
+    },
+    "is_search_eligible_respected": {
+     "type": "boolean",
+     "description": "update_settings: organic-listing setting."
+    },
+    "is_full_refresh": {
+     "type": "boolean",
+     "description": "update_settings: each full upload replaces the catalog; products missing from it are deleted within a day."
+    },
+    "authentication_method": {
+     "type": "string",
+     "description": "set_sftp_access.",
+     "enum": [
+      "password",
+      "ssh_key"
+     ]
+    },
+    "ssh_public_key": {
+     "type": "string",
+     "description": "set_sftp_access with authentication_method=ssh_key."
+    },
+    "products": {
+     "type": "array",
+     "minItems": 1,
+     "description": "update_products: changed products.",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string",
+        "description": "Parent product id."
+       },
+       "variants": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string",
+           "description": "Existing variant id."
+          },
+          "title": {
+           "type": "string"
+          },
+          "price": {
+           "type": "object",
+           "properties": {
+            "amount": {
+             "type": "integer",
+             "description": "Minor units, >= 0.",
+             "minimum": 0
+            },
+            "currency": {
+             "type": "string",
+             "description": "3-letter code.",
+             "minLength": 3,
+             "maxLength": 3
+            }
+           },
+           "additionalProperties": false,
+           "required": [
+            "amount",
+            "currency"
+           ]
+          },
+          "availability": {
+           "type": "object",
+           "properties": {
+            "available": {
+             "type": "boolean"
+            },
+            "status": {
+             "type": "string",
+             "description": "e.g. in_stock."
+            }
+           },
+           "additionalProperties": false
+          }
+         },
+         "additionalProperties": false,
+         "required": [
+          "id"
+         ]
+        }
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "id",
+       "variants"
+      ]
+     }
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "action"
+   ]
+  }
+ }
+]

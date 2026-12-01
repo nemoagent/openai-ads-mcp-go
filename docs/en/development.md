@@ -56,3 +56,13 @@ Endpoints intentionally not implemented are the AdsOAuth-only ones: `GET /me`, `
 
 - `internal/ads` (`server_test.go`, `helpers_test.go`): tool list order and count, schema consistency (`TestSchemasMatchTools`), readonly mode, annotations, the budget ceiling, state changes, pagination, `build_campaign`, `send_conversions`, insights, error rendering, and the base URL override guard. `ads.Server.NewClient` is replaced to stub the upstream API.
 - `internal/httpserver` (`server_test.go`): write mode requires a token, status codes and error bodies, the health `readonly` flag, and a full MCP session with per-request credentials.
+
+## Versioning
+
+The project uses [semantic versioning](https://semver.org/). While the major version is `0`, a minor bump may contain breaking changes to tool names or arguments.
+
+The version lives in `internal/ads/version.go` and is reported by `--version`, the MCP `initialize` response and the `User-Agent` header. To release:
+
+1. Update `Version` in `internal/ads/version.go`.
+2. Add an entry to `docs/en/changelog.md` and `docs/ru/changelog.md`.
+3. Commit as `Bump version to X.Y.Z` and tag it: `git tag -a vX.Y.Z -m "vX.Y.Z"`.

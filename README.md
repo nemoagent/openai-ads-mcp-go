@@ -2,7 +2,7 @@
 
 A Go Model Context Protocol server for the full official [OpenAI Ads API](https://developers.openai.com/ads/) (ChatGPT Ads, OpenAPI v2.3.0). It lets Claude, Cursor, Codex, VS Code and other MCP clients inspect Ads accounts, read insights, build paused campaigns, upload creatives, manage audiences, feeds and lead sync, and send conversion events.
 
-The project started as a port of Trakkr's [openai-ads-mcp](https://github.com/trakkr-aisearch/openai-ads-mcp) (TypeScript, built by [Trakkr](https://trakkr.ai)) and has since grown beyond it: 45 tools (27 in readonly mode) with their own schemas. It is a single static binary built on the official [go-sdk](https://github.com/modelcontextprotocol/go-sdk) v1.9.0. Version: `0.1.7`.
+The project started as a port of Trakkr's [openai-ads-mcp](https://github.com/trakkr-aisearch/openai-ads-mcp) (TypeScript, built by [Trakkr](https://trakkr.ai)) and has since grown beyond it: 45 tools (27 in readonly mode) with their own schemas. It is a single static binary built on the official [go-sdk](https://github.com/modelcontextprotocol/go-sdk) v1.9.0. Changes: [en](docs/en/changelog.md), [ru](docs/ru/changelog.md).
 
 Documentation: [English](docs/en/) | [Русский](docs/ru/)
 

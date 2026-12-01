@@ -56,3 +56,13 @@ jq -r '.paths | to_entries[] | .key as $p | .value | keys[] | select(. != "param
 
 - `internal/ads` (`server_test.go`, `helpers_test.go`): порядок и число инструментов, согласованность схем (`TestSchemasMatchTools`), режим readonly, аннотации, потолок бюджета, смену состояния, пагинацию, `build_campaign`, `send_conversions`, insights, формат ошибок и защиту от переопределения base URL. В тестах `ads.Server.NewClient` заменяется для подмены API.
 - `internal/httpserver` (`server_test.go`): режим записи требует токен, коды ответа и тела ошибок, флаг `readonly` в health, полная MCP-сессия с учётными данными на каждый запрос.
+
+## Версионирование
+
+Проект использует [семантическое версионирование](https://semver.org/lang/ru/). Пока мажорная версия равна `0`, минорный бамп может ломать имена или аргументы инструментов.
+
+Версия задана в `internal/ads/version.go` и видна в `--version`, в ответе MCP `initialize` и в заголовке `User-Agent`. Чтобы выпустить версию:
+
+1. Обновить `Version` в `internal/ads/version.go`.
+2. Добавить запись в `docs/en/changelog.md` и `docs/ru/changelog.md`.
+3. Закоммитить как `Bump version to X.Y.Z` и поставить тег: `git tag -a vX.Y.Z -m "vX.Y.Z"`.

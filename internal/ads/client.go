@@ -19,7 +19,6 @@ import (
 const (
 	APIBaseURL         = "https://api.ads.openai.com/v1"
 	ConversionsBaseURL = "https://bzr.openai.com/v1"
-	Version            = "0.1.7"
 	userAgent          = "openai-ads-mcp-go/" + Version
 )
 

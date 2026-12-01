@@ -1,0 +1,510 @@
+[
+ {
+  "name": "list_campaigns",
+  "description": "List campaigns of the ad account with cursor pagination. Filter by name; include=[serving_issues] adds delivery problems.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 1000,
+     "description": "Filter by name."
+    },
+    "include": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "serving_issues"
+      ]
+     },
+     "description": "Extra data to include: serving_issues."
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 500,
+     "default": 20
+    },
+    "after": {
+     "type": "string",
+     "description": "Cursor for the next page."
+    },
+    "before": {
+     "type": "string",
+     "description": "Cursor for the previous page."
+    },
+    "order": {
+     "type": "string",
+     "enum": [
+      "asc",
+      "desc"
+     ],
+     "default": "desc"
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "get_campaign",
+  "description": "Get one campaign by id (budget, targeting, status). include=[serving_issues] adds delivery problems.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "campaign_id": {
+     "type": "string"
+    },
+    "include": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "serving_issues"
+      ]
+     },
+     "description": "Extra data to include: serving_issues."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "campaign_id"
+   ]
+  }
+ },
+ {
+  "name": "create_campaign",
+  "description": "Create a paused campaign (activate later with set_campaign_state). Provide exactly one of budget_usd (lifetime) or daily_budget_usd; both are checked against the budget ceiling. Supports objective, billing event, product_feed/business_agent modes, targeting (countries, locations, exclusions, custom audiences, platforms) and landing page config. bidding_type, objective, mode and conversion event cannot change after creation.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 1000
+    },
+    "description": {
+     "type": "string",
+     "description": ""
+    },
+    "start_time": {
+     "type": "integer",
+     "minimum": 946684800,
+     "maximum": 4102444800,
+     "description": "Unix seconds."
+    },
+    "end_time": {
+     "type": "integer",
+     "minimum": 946684800,
+     "maximum": 4102444800,
+     "description": "Unix seconds, after start_time."
+    },
+    "budget_usd": {
+     "type": "number",
+     "minimum": 1,
+     "description": "Lifetime budget in USD (min 1.00). Not combinable with daily_budget_usd."
+    },
+    "daily_budget_usd": {
+     "type": "number",
+     "minimum": 1,
+     "description": "Daily budget in USD (min 1.00). Required for maximize_* bid strategies. Not combinable with budget_usd."
+    },
+    "confirm_budget": {
+     "type": "boolean",
+     "default": false,
+     "description": "Allow a budget above the configured ceiling."
+    },
+    "locations": {
+     "type": "array",
+     "items": {
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      ]
+     },
+     "maxItems": 2500,
+     "description": "Included locations: ids or {id,...} objects from geo_lookup (targeting.locations.include). Replaces existing locations."
+    },
+    "countries": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 2
+     },
+     "description": "Included ISO 3166-1 alpha-2 country codes, e.g. [\"US\"] (targeting.locations.countries)."
+    },
+    "excluded_locations": {
+     "type": "array",
+     "items": {
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      ]
+     },
+     "maxItems": 2500,
+     "description": "Excluded locations: ids or objects (targeting.excluded_locations.include)."
+    },
+    "excluded_countries": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 2
+     },
+     "description": "Excluded ISO country codes (targeting.excluded_locations.countries)."
+    },
+    "custom_audience_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Ready custom audience ids to include (min 25,000 matched users). Cannot overlap excluded_custom_audience_ids."
+    },
+    "excluded_custom_audience_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Ready custom audience ids to exclude."
+    },
+    "platforms": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "string",
+      "enum": [
+       "ios_app",
+       "android_app",
+       "web",
+       "desktop_web",
+       "ios_web",
+       "android_web"
+      ]
+     },
+     "minItems": 1,
+     "description": "Platforms where the campaign may deliver; omitted on create = no restriction. Update replaces the list; omit to keep, null clears the restriction."
+    },
+    "landing_page_configuration": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "query_string_template": {
+       "type": "string",
+       "maxLength": 2048
+      }
+     },
+     "additionalProperties": false,
+     "description": "Landing page config: {query_string_template} appended to ad target URLs. null clears it on update."
+    },
+    "conversion_event_setting_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Exactly one active standard conversion event setting id; required when bidding_type=conversions.",
+     "minItems": 1,
+     "maxItems": 1
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "paused"
+     ],
+     "default": "paused"
+    },
+    "bidding_type": {
+     "type": "string",
+     "enum": [
+      "impressions",
+      "clicks",
+      "conversions"
+     ],
+     "description": "Campaign objective for bidding; default impressions. Cannot change later."
+    },
+    "objective": {
+     "type": "string",
+     "enum": [
+      "reach",
+      "clicks",
+      "conversions"
+     ]
+    },
+    "billing_event_type": {
+     "type": "string",
+     "enum": [
+      "impression",
+      "click"
+     ]
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "product_feed",
+      "business_agent"
+     ],
+     "description": "product_feed needs product_feed_id; business_agent needs business_agent_id."
+    },
+    "product_feed_id": {
+     "type": "string",
+     "description": "Linked product feed (mode=product_feed)."
+    },
+    "business_agent_id": {
+     "type": "string",
+     "description": "Business agent (mode=business_agent)."
+    },
+    "idempotency_key": {
+     "type": "string",
+     "maxLength": 255
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "name"
+   ]
+  }
+ },
+ {
+  "name": "update_campaign",
+  "description": "Update campaign fields; only given fields change. Budget changes use the same ceiling guard: daily_budget_usd or budget_usd (full budget object is sent; a daily budget cannot go back to lifetime). Targeting sent here replaces the given criteria, so read the campaign first and resend what you keep. Cannot change bidding_type, objective, mode or feed.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 1000
+    },
+    "description": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "null clears it."
+    },
+    "start_time": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 946684800,
+     "maximum": 4102444800,
+     "description": "Unix seconds. null clears it."
+    },
+    "end_time": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 946684800,
+     "maximum": 4102444800,
+     "description": "Unix seconds, after start_time. null clears it."
+    },
+    "budget_usd": {
+     "type": "number",
+     "minimum": 1,
+     "description": "Lifetime budget in USD (min 1.00). Not combinable with daily_budget_usd."
+    },
+    "daily_budget_usd": {
+     "type": "number",
+     "minimum": 1,
+     "description": "Daily budget in USD (min 1.00). Required for maximize_* bid strategies. Not combinable with budget_usd."
+    },
+    "confirm_budget": {
+     "type": "boolean",
+     "default": false,
+     "description": "Allow a budget above the configured ceiling."
+    },
+    "locations": {
+     "type": "array",
+     "items": {
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      ]
+     },
+     "maxItems": 2500,
+     "description": "Included locations: ids or {id,...} objects from geo_lookup (targeting.locations.include). Replaces existing locations."
+    },
+    "countries": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 2
+     },
+     "description": "Included ISO 3166-1 alpha-2 country codes, e.g. [\"US\"] (targeting.locations.countries)."
+    },
+    "excluded_locations": {
+     "type": "array",
+     "items": {
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      ]
+     },
+     "maxItems": 2500,
+     "description": "Excluded locations: ids or objects (targeting.excluded_locations.include)."
+    },
+    "excluded_countries": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 2
+     },
+     "description": "Excluded ISO country codes (targeting.excluded_locations.countries)."
+    },
+    "custom_audience_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Ready custom audience ids to include (min 25,000 matched users). Cannot overlap excluded_custom_audience_ids."
+    },
+    "excluded_custom_audience_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Ready custom audience ids to exclude."
+    },
+    "platforms": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "string",
+      "enum": [
+       "ios_app",
+       "android_app",
+       "web",
+       "desktop_web",
+       "ios_web",
+       "android_web"
+      ]
+     },
+     "minItems": 1,
+     "description": "Platforms where the campaign may deliver; omitted on create = no restriction. Update replaces the list; omit to keep, null clears the restriction."
+    },
+    "landing_page_configuration": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "query_string_template": {
+       "type": "string",
+       "maxLength": 2048
+      }
+     },
+     "additionalProperties": false,
+     "description": "Landing page config: {query_string_template} appended to ad target URLs. null clears it on update."
+    },
+    "conversion_event_setting_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Exactly one active standard conversion event setting id; required when bidding_type=conversions.",
+     "minItems": 1,
+     "maxItems": 1
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "paused",
+      "archived"
+     ]
+    },
+    "clear_targeting": {
+     "type": "boolean",
+     "description": "Set targeting to null, resetting all targeting criteria."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "campaign_id"
+   ]
+  }
+ },
+ {
+  "name": "set_campaign_state",
+  "description": "Activate, pause, or archive a campaign. Activation can start real spend when child layers are active.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "campaign_id": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "activate",
+      "pause",
+      "archive"
+     ]
+    }
+   },
+   "required": [
+    "campaign_id",
+    "state"
+   ],
+   "additionalProperties": false
+  }
+ }
+]

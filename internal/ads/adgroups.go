@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -21,10 +22,9 @@ var productSetFilterFields = map[string]bool{
 	"external_seller_id": true, "star_rating": true, "condition": true, "age_group": true,
 }
 
+var productSetOperators = []string{"in", "not_in", "gt", "gte", "lt", "lte", "contains", "not_contains", "starts_with"}
+
 func productSetPayload(value any) (map[string]any, error) {
-	if value == nil {
-		return nil, nil
-	}
 	productSet, err := coerceMapping(value, "product_set")
 	if err != nil {
 		return nil, err
@@ -49,7 +49,7 @@ func productSetPayload(value any) (map[string]any, error) {
 		}
 		field, _ := filter["field"].(string)
 		field = strings.TrimSpace(field)
-		if !productSetFilterFields[field] {
+		if !productSetFilterFields[field] && !strings.HasPrefix(field, "ads_metadata.") {
 			return nil, errorf("product_set.filters[%d].field is not supported.", i)
 		}
 		if fields[field] {
@@ -58,20 +58,18 @@ func productSetPayload(value any) (map[string]any, error) {
 		fields[field] = true
 		operator, _ := filter["operator"].(string)
 		operator = strings.TrimSpace(operator)
-		switch operator {
-		case "in", "gt", "gte", "lt", "lte":
-		default:
-			return nil, UserError("product_set filter operator must be in, gt, gte, lt, or lte.")
+		if err := validateOption("product_set filter operator", operator, productSetOperators...); err != nil {
+			return nil, err
 		}
-		if operator != "in" && field != "price" && field != "star_rating" {
-			return nil, UserError("product_set comparison filters may only use price or star_rating.")
+		if slices.Contains([]string{"gt", "gte", "lt", "lte"}, operator) && field != "price" && field != "star_rating" {
+			return nil, UserError("product_set comparison filters (gt, gte, lt, lte) may only use price or star_rating.")
+		}
+		if filter["values"] == nil {
+			return nil, errorf("product_set.filters[%d].values is required.", i)
 		}
 		values, err := coerceStringList(filter["values"], fmt.Sprintf("product_set.filters[%d].values", i))
 		if err != nil {
 			return nil, err
-		}
-		if len(values) == 0 {
-			return nil, errorf("product_set.filters[%d].values must include at least one value.", i)
 		}
 		out = append(out, map[string]any{"field": field, "operator": operator, "values": values})
 	}
@@ -84,6 +82,98 @@ func adGroupFloatRange(name string, value, minimum, maximum float64) error {
 		return errorf("%s must be between %s and %s.", name, formatNumber(minimum), formatNumber(maximum))
 	}
 	return nil
+}
+
+// Bid limits of BiddingConfigParams.max_bid_micros (1 to 30400000000000 micros).
+const maxBidUSD = 30_400_000
+
+var biddingStrategies = []string{"fixed_bid", "maximize_clicks", "maximize_conversions", "target_cpc", "target_cpa"}
+
+// biddingConfigPayload validates the bidding fields; ok is false when none were given.
+func biddingConfigPayload(a Args) (cfg map[string]any, ok bool, err error) {
+	keys := []string{"billing_event", "strategy", "max_bid_usd", "target_usd", "custom_audience_bid_multipliers"}
+	if !slices.ContainsFunc(keys, a.Has) {
+		return nil, false, nil
+	}
+	billing := a.Str("billing_event")
+	if billing != "impression" && billing != "click" {
+		return nil, false, UserError("billing_event (impression or click) is required with any bidding field.")
+	}
+	cfg = map[string]any{"billing_event_type": billing}
+	strategy := a.Str("strategy")
+	if a.Has("strategy") {
+		if err := validateOption("strategy", strategy, biddingStrategies...); err != nil {
+			return nil, false, err
+		}
+		cfg["strategy"] = strategy
+	}
+	maximize := strings.HasPrefix(strategy, "maximize_")
+	target := strings.HasPrefix(strategy, "target_")
+	if (maximize || target) && billing != "click" {
+		return nil, false, errorf("strategy %s requires billing_event='click'.", strategy)
+	}
+	if a.Has("max_bid_usd") {
+		if maximize || target {
+			return nil, false, errorf("max_bid_usd must be omitted for strategy %s.", strategy)
+		}
+		bid := a.Num("max_bid_usd", 0)
+		if err := adGroupFloatRange("max_bid_usd", bid, 0.000001, maxBidUSD); err != nil {
+			return nil, false, err
+		}
+		cfg["max_bid_micros"] = usdToMicros(bid)
+	} else if strategy == "fixed_bid" {
+		return nil, false, UserError("strategy fixed_bid requires max_bid_usd.")
+	}
+	if a.Has("target_usd") {
+		if !target {
+			return nil, false, UserError("target_usd is only valid with strategy target_cpc or target_cpa.")
+		}
+		amount := a.Num("target_usd", 0)
+		if err := adGroupFloatRange("target_usd", amount, 0.000001, maxBidUSD); err != nil {
+			return nil, false, err
+		}
+		cfg["target_micros"] = usdToMicros(amount)
+	} else if target {
+		return nil, false, errorf("strategy %s requires target_usd.", strategy)
+	}
+	if a.Has("custom_audience_bid_multipliers") {
+		multipliers, err := bidMultipliers(a["custom_audience_bid_multipliers"])
+		if err != nil {
+			return nil, false, err
+		}
+		if len(multipliers) > 0 && (maximize || target) {
+			return nil, false, UserError("custom_audience_bid_multipliers can only be used with fixed bids.")
+		}
+		cfg["custom_audience_bid_multipliers"] = multipliers
+	}
+	return cfg, true, nil
+}
+
+// bidMultipliers converts {custom_audience_id, bid_multiplier} items (0.1 to 10) to micros; [] clears.
+func bidMultipliers(value any) ([]any, error) {
+	items, err := coerceList(value, "custom_audience_bid_multipliers")
+	if err != nil {
+		return nil, err
+	}
+	out := []any{}
+	for i, item := range items {
+		m, isMap := item.(map[string]any)
+		if !isMap {
+			return nil, errorf("custom_audience_bid_multipliers[%d] must be an object.", i)
+		}
+		if err := validateNonEmpty("custom_audience_bid_multipliers.custom_audience_id", m["custom_audience_id"], 1, 255); err != nil {
+			return nil, err
+		}
+		multiplier := toNumber(m["bid_multiplier"])
+		if err := adGroupFloatRange("custom_audience_bid_multipliers.bid_multiplier", multiplier, 0.1, 10); err != nil {
+			return nil, err
+		}
+		out = append(out, map[string]any{
+			"custom_audience_id":    strings.TrimSpace(stringify(m["custom_audience_id"])),
+			"bid_multiplier_micros": usdToMicros(multiplier),
+		})
+	}
+	return out, nil
 }
 
 // buildAdGroupBody validates ad group fields; create enables create-only rules.
@@ -102,6 +192,12 @@ func (s *Server) buildAdGroupBody(a Args, create bool) (map[string]any, error) {
 		body["name"] = strings.TrimSpace(a.Str("name"))
 	} else if create {
 		return nil, UserError("name is required.")
+	}
+	if v, present := a["description"]; present && (v != nil || !create) {
+		if _, isString := v.(string); v != nil && !isString {
+			return nil, UserError("description must be a string.")
+		}
+		body["description"] = v
 	}
 	status, hasStatus := a.Str("status"), a.Has("status")
 	if !hasStatus && create {
@@ -123,37 +219,41 @@ func (s *Server) buildAdGroupBody(a Args, create bool) (map[string]any, error) {
 		}
 		body["status"] = status
 	}
-	_, hasBilling := a["billing_event"]
-	_, hasBid := a["max_bid_usd"]
-	if hasBilling || hasBid {
-		if !hasBilling || !hasBid {
-			return nil, UserError("billing_event and max_bid_usd must be provided together.")
-		}
-		billing := a["billing_event"]
-		if billing != "impression" && billing != "click" {
-			return nil, UserError("billing_event must be impression or click.")
-		}
-		bid := a.Num("max_bid_usd", 0)
-		if err := adGroupFloatRange("max_bid_usd", bid, 0.000001, 100); err != nil {
-			return nil, err
-		}
-		body["bidding_config"] = map[string]any{"billing_event_type": billing, "max_bid_micros": usdToMicros(bid)}
-	} else if create {
-		return nil, UserError("billing_event and max_bid_usd are required.")
+	bidding, hasBidding, err := biddingConfigPayload(a)
+	if err != nil {
+		return nil, err
 	}
-	if _, present := a["context_hints"]; present {
+	if hasBidding {
+		body["bidding_config"] = bidding
+	} else if create {
+		return nil, UserError("billing_event is required.")
+	}
+	if a.Has("context_hints") {
 		hints, err := coerceStringList(a["context_hints"], "context_hints")
 		if err != nil {
 			return nil, err
 		}
+		if len(hints) > 2000 {
+			return nil, UserError("context_hints accepts at most 2000 hints.")
+		}
+		if hints == nil {
+			hints = []string{}
+		}
 		body["context_hints"] = hints
 	}
-	productSet, err := productSetPayload(a["product_set"])
-	if err != nil {
-		return nil, err
+	if v, present := a["product_set"]; present && (v != nil || !create) {
+		if v == nil {
+			body["product_set"] = nil
+		} else {
+			productSet, err := productSetPayload(v)
+			if err != nil {
+				return nil, err
+			}
+			body["product_set"] = productSet
+		}
 	}
-	if productSet != nil {
-		body["product_set"] = productSet
+	if err := landingPagePayload(a, body, create); err != nil {
+		return nil, err
 	}
 	if len(body) == 0 {
 		return nil, UserError("Provide at least one field to update.")
@@ -162,14 +262,19 @@ func (s *Server) buildAdGroupBody(a Args, create bool) (map[string]any, error) {
 }
 
 func listAdGroups(ctx context.Context, s *Server, a Args) (string, error) {
-	if err := requireID(a, "campaign_id"); err != nil {
-		return "", err
-	}
 	params, err := listParams(a)
 	if err != nil {
 		return "", err
 	}
-	params["campaign_id"] = a["campaign_id"]
+	if a.Has("campaign_id") {
+		if err := requireID(a, "campaign_id"); err != nil {
+			return "", err
+		}
+		params["campaign_id"] = a["campaign_id"]
+	}
+	if err := listFilters(a, params); err != nil {
+		return "", err
+	}
 	return s.apiCall(ctx, func(c API) (map[string]any, error) { return c.Get(ctx, "/ad_groups", params) })
 }
 
@@ -177,7 +282,11 @@ func getAdGroup(ctx context.Context, s *Server, a Args) (string, error) {
 	if err := requireID(a, "ad_group_id"); err != nil {
 		return "", err
 	}
-	return s.apiCall(ctx, func(c API) (map[string]any, error) { return c.Get(ctx, "/ad_groups/"+pathID(a, "ad_group_id"), nil) })
+	params, err := getParams(a)
+	if err != nil {
+		return "", err
+	}
+	return s.apiCall(ctx, func(c API) (map[string]any, error) { return c.Get(ctx, "/ad_groups/"+pathID(a, "ad_group_id"), params) })
 }
 
 func createAdGroup(ctx context.Context, s *Server, a Args) (string, error) {

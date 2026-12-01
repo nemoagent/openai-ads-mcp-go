@@ -1,0 +1,414 @@
+[
+ {
+  "name": "build_campaign",
+  "description": "Create one paused campaign tree: campaign, one ad group and several paused ads, with budget ceiling guard (budget_usd or daily_budget_usd). Accepts the create_campaign targeting/mode fields and create_ad_group bidding fields; the ad group is validated before anything is created. Stops and reports what exists on the first API error.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 1000
+    },
+    "description": {
+     "type": "string",
+     "description": ""
+    },
+    "start_time": {
+     "type": "integer",
+     "minimum": 946684800,
+     "maximum": 4102444800,
+     "description": "Unix seconds."
+    },
+    "end_time": {
+     "type": "integer",
+     "minimum": 946684800,
+     "maximum": 4102444800,
+     "description": "Unix seconds, after start_time."
+    },
+    "budget_usd": {
+     "type": "number",
+     "minimum": 1,
+     "description": "Lifetime budget in USD (min 1.00). Not combinable with daily_budget_usd."
+    },
+    "daily_budget_usd": {
+     "type": "number",
+     "minimum": 1,
+     "description": "Daily budget in USD (min 1.00). Required for maximize_* bid strategies. Not combinable with budget_usd."
+    },
+    "confirm_budget": {
+     "type": "boolean",
+     "default": false,
+     "description": "Allow a budget above the configured ceiling."
+    },
+    "bidding_type": {
+     "type": "string",
+     "enum": [
+      "impressions",
+      "clicks",
+      "conversions"
+     ],
+     "description": "Campaign objective for bidding; default impressions. Cannot change later."
+    },
+    "objective": {
+     "type": "string",
+     "enum": [
+      "reach",
+      "clicks",
+      "conversions"
+     ]
+    },
+    "billing_event_type": {
+     "type": "string",
+     "enum": [
+      "impression",
+      "click"
+     ]
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "product_feed",
+      "business_agent"
+     ],
+     "description": "product_feed needs product_feed_id; business_agent needs business_agent_id."
+    },
+    "product_feed_id": {
+     "type": "string",
+     "description": "Linked product feed (mode=product_feed)."
+    },
+    "business_agent_id": {
+     "type": "string",
+     "description": "Business agent (mode=business_agent)."
+    },
+    "locations": {
+     "type": "array",
+     "items": {
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      ]
+     },
+     "maxItems": 2500,
+     "description": "Included locations: ids or {id,...} objects from geo_lookup (targeting.locations.include). Replaces existing locations."
+    },
+    "countries": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 2
+     },
+     "description": "Included ISO 3166-1 alpha-2 country codes, e.g. [\"US\"] (targeting.locations.countries)."
+    },
+    "excluded_locations": {
+     "type": "array",
+     "items": {
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      ]
+     },
+     "maxItems": 2500,
+     "description": "Excluded locations: ids or objects (targeting.excluded_locations.include)."
+    },
+    "excluded_countries": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 2
+     },
+     "description": "Excluded ISO country codes (targeting.excluded_locations.countries)."
+    },
+    "custom_audience_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Ready custom audience ids to include (min 25,000 matched users). Cannot overlap excluded_custom_audience_ids."
+    },
+    "excluded_custom_audience_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Ready custom audience ids to exclude."
+    },
+    "platforms": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "string",
+      "enum": [
+       "ios_app",
+       "android_app",
+       "web",
+       "desktop_web",
+       "ios_web",
+       "android_web"
+      ]
+     },
+     "minItems": 1,
+     "description": "Platforms where the campaign may deliver; omitted on create = no restriction. Update replaces the list; omit to keep, null clears the restriction."
+    },
+    "landing_page_configuration": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "query_string_template": {
+       "type": "string",
+       "maxLength": 2048
+      }
+     },
+     "additionalProperties": false,
+     "description": "Landing page config: {query_string_template} appended to ad target URLs. null clears it on update."
+    },
+    "idempotency_key": {
+     "type": "string",
+     "maxLength": 255
+    },
+    "conversion_event_setting_id": {
+     "type": "string",
+     "description": "Event setting id for bidding_type=conversions."
+    },
+    "ad_group": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string",
+       "minLength": 3,
+       "maxLength": 1000
+      },
+      "description": {
+       "type": "string",
+       "description": ""
+      },
+      "billing_event": {
+       "type": "string",
+       "enum": [
+        "impression",
+        "click"
+       ],
+       "description": "bidding_config.billing_event_type; required with any bidding field. impression for impressions campaigns, click for clicks/conversions and for maximize_*/target_* strategies."
+      },
+      "strategy": {
+       "type": "string",
+       "enum": [
+        "fixed_bid",
+        "maximize_clicks",
+        "maximize_conversions",
+        "target_cpc",
+        "target_cpa"
+       ],
+       "description": "Bid strategy. fixed_bid needs max_bid_usd; target_cpc/target_cpa need target_usd (eligible accounts); maximize_* take no amount and need a daily campaign budget. Omit strategy with max_bid_usd to keep the current strategy, and without any amount for AutoBid."
+      },
+      "max_bid_usd": {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "maximum": 30400000,
+       "description": "Max bid in USD per billing event (per impression for impression billing: $60 CPM = 0.06). Omit for maximize_*/target_*."
+      },
+      "target_usd": {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "description": "Average cost goal in USD for target_cpc/target_cpa."
+      },
+      "custom_audience_bid_multipliers": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "custom_audience_id": {
+          "type": "string"
+         },
+         "bid_multiplier": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 10
+         }
+        },
+        "required": [
+         "custom_audience_id",
+         "bid_multiplier"
+        ],
+        "additionalProperties": false
+       },
+       "description": "Per-audience bid multipliers (0.1x to 10x), fixed bids only. [] clears them."
+      },
+      "context_hints": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "Free-form hints for when ads may show. Update replaces the whole list; [] clears it.",
+       "maxItems": 2000
+      },
+      "product_set": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "product_feed_id": {
+         "type": "string"
+        },
+        "filters": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "field": {
+            "type": "string",
+            "description": "title, body, item_id, offer_id, price, target_url, image_url, product_category, brand, seller_name, external_seller_id, star_rating, condition, age_group, or ads_metadata.<label>."
+           },
+           "operator": {
+            "type": "string",
+            "enum": [
+             "in",
+             "not_in",
+             "gt",
+             "gte",
+             "lt",
+             "lte",
+             "contains",
+             "not_contains",
+             "starts_with"
+            ],
+            "description": "gt/gte/lt/lte only for price and star_rating."
+           },
+           "values": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            },
+            "description": "Strings, also for numbers (\"4.5\")."
+           }
+          },
+          "required": [
+           "field",
+           "operator",
+           "values"
+          ],
+          "additionalProperties": false
+         },
+         "description": "One filter per field. On update this is the complete list; [] removes filters."
+        }
+       },
+       "required": [
+        "product_feed_id"
+       ],
+       "additionalProperties": false,
+       "description": "Product feed filter for product-feed campaigns. On update send the full object; null clears it."
+      },
+      "landing_page_configuration": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "query_string_template": {
+         "type": "string",
+         "maxLength": 2048
+        }
+       },
+       "additionalProperties": false,
+       "description": "Landing page config: {query_string_template} appended to ad target URLs. null clears it on update."
+      }
+     },
+     "required": [
+      "name",
+      "billing_event"
+     ],
+     "additionalProperties": false,
+     "description": "The single ad group (same bidding fields as create_ad_group). A product_set switches the campaign to mode=product_feed and links its feed."
+    },
+    "ads": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "object"
+     },
+     "description": "Ads to create, each as in create_ad (title, body, target_url, file_id, price, creative_type, name)."
+    }
+   },
+   "required": [
+    "name",
+    "ad_group",
+    "ads"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "draft_context_hints",
+  "description": "Draft deterministic context_hints for an ad group from product, audience, intent, and keywords.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "product": {
+     "type": "string"
+    },
+    "audience": {
+     "type": "string"
+    },
+    "intent": {
+     "type": "string"
+    },
+    "keywords": {}
+   },
+   "required": [
+    "product"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "bulk_ab_test_hints",
+  "description": "Create multiple paused chat_card ad variants under one ad group for a clean A/B test.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ad_group_id": {
+     "type": "string"
+    },
+    "variants": {},
+    "idempotency_key": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "ad_group_id"
+   ],
+   "additionalProperties": false
+  }
+ }
+]

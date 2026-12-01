@@ -1,0 +1,440 @@
+[
+ {
+  "name": "list_ad_groups",
+  "description": "List ad groups with cursor pagination, optionally for one campaign or by name; include=[serving_issues] adds delivery problems.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "campaign_id": {
+     "type": "string",
+     "description": "Parent campaign id (optional)."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 1000,
+     "description": "Filter by name."
+    },
+    "include": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "serving_issues"
+      ]
+     },
+     "description": "Extra data to include: serving_issues."
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 500,
+     "default": 20
+    },
+    "after": {
+     "type": "string",
+     "description": "Cursor for the next page."
+    },
+    "before": {
+     "type": "string",
+     "description": "Cursor for the previous page."
+    },
+    "order": {
+     "type": "string",
+     "enum": [
+      "asc",
+      "desc"
+     ],
+     "default": "desc"
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "get_ad_group",
+  "description": "Get one ad group by id (check bidding_config before activating). include=[serving_issues] adds delivery problems.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ad_group_id": {
+     "type": "string"
+    },
+    "include": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "serving_issues"
+      ]
+     },
+     "description": "Extra data to include: serving_issues."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "ad_group_id"
+   ]
+  }
+ },
+ {
+  "name": "create_ad_group",
+  "description": "Create a paused ad group under a campaign. Bidding: billing_event plus strategy (fixed_bid with max_bid_usd, target_cpc/target_cpa with target_usd, maximize_clicks/maximize_conversions without amount); optional audience bid multipliers, context hints, product_set filters and landing page config.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 1000
+    },
+    "description": {
+     "type": "string",
+     "description": ""
+    },
+    "billing_event": {
+     "type": "string",
+     "enum": [
+      "impression",
+      "click"
+     ],
+     "description": "bidding_config.billing_event_type; required with any bidding field. impression for impressions campaigns, click for clicks/conversions and for maximize_*/target_* strategies."
+    },
+    "strategy": {
+     "type": "string",
+     "enum": [
+      "fixed_bid",
+      "maximize_clicks",
+      "maximize_conversions",
+      "target_cpc",
+      "target_cpa"
+     ],
+     "description": "Bid strategy. fixed_bid needs max_bid_usd; target_cpc/target_cpa need target_usd (eligible accounts); maximize_* take no amount and need a daily campaign budget. Omit strategy with max_bid_usd to keep the current strategy, and without any amount for AutoBid."
+    },
+    "max_bid_usd": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 30400000,
+     "description": "Max bid in USD per billing event (per impression for impression billing: $60 CPM = 0.06). Omit for maximize_*/target_*."
+    },
+    "target_usd": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "Average cost goal in USD for target_cpc/target_cpa."
+    },
+    "custom_audience_bid_multipliers": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "custom_audience_id": {
+        "type": "string"
+       },
+       "bid_multiplier": {
+        "type": "number",
+        "minimum": 0.1,
+        "maximum": 10
+       }
+      },
+      "required": [
+       "custom_audience_id",
+       "bid_multiplier"
+      ],
+      "additionalProperties": false
+     },
+     "description": "Per-audience bid multipliers (0.1x to 10x), fixed bids only. [] clears them."
+    },
+    "context_hints": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Free-form hints for when ads may show. Update replaces the whole list; [] clears it.",
+     "maxItems": 2000
+    },
+    "product_set": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "product_feed_id": {
+       "type": "string"
+      },
+      "filters": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "field": {
+          "type": "string",
+          "description": "title, body, item_id, offer_id, price, target_url, image_url, product_category, brand, seller_name, external_seller_id, star_rating, condition, age_group, or ads_metadata.<label>."
+         },
+         "operator": {
+          "type": "string",
+          "enum": [
+           "in",
+           "not_in",
+           "gt",
+           "gte",
+           "lt",
+           "lte",
+           "contains",
+           "not_contains",
+           "starts_with"
+          ],
+          "description": "gt/gte/lt/lte only for price and star_rating."
+         },
+         "values": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Strings, also for numbers (\"4.5\")."
+         }
+        },
+        "required": [
+         "field",
+         "operator",
+         "values"
+        ],
+        "additionalProperties": false
+       },
+       "description": "One filter per field. On update this is the complete list; [] removes filters."
+      }
+     },
+     "required": [
+      "product_feed_id"
+     ],
+     "additionalProperties": false,
+     "description": "Product feed filter for product-feed campaigns. On update send the full object; null clears it."
+    },
+    "landing_page_configuration": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "query_string_template": {
+       "type": "string",
+       "maxLength": 2048
+      }
+     },
+     "additionalProperties": false,
+     "description": "Landing page config: {query_string_template} appended to ad target URLs. null clears it on update."
+    },
+    "campaign_id": {
+     "type": "string"
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "paused"
+     ],
+     "default": "paused"
+    },
+    "idempotency_key": {
+     "type": "string",
+     "maxLength": 255
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "campaign_id",
+    "name",
+    "billing_event"
+   ]
+  }
+ },
+ {
+  "name": "update_ad_group",
+  "description": "Update ad group fields; only given fields change. To change just the amount of the current strategy send billing_event + max_bid_usd without strategy. To switch strategy send billing_event and the fields the new strategy needs. context_hints and product_set filters replace the existing values.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 1000
+    },
+    "description": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "null clears it."
+    },
+    "billing_event": {
+     "type": "string",
+     "enum": [
+      "impression",
+      "click"
+     ],
+     "description": "bidding_config.billing_event_type; required with any bidding field. impression for impressions campaigns, click for clicks/conversions and for maximize_*/target_* strategies."
+    },
+    "strategy": {
+     "type": "string",
+     "enum": [
+      "fixed_bid",
+      "maximize_clicks",
+      "maximize_conversions",
+      "target_cpc",
+      "target_cpa"
+     ],
+     "description": "Bid strategy. fixed_bid needs max_bid_usd; target_cpc/target_cpa need target_usd (eligible accounts); maximize_* take no amount and need a daily campaign budget. Omit strategy with max_bid_usd to keep the current strategy, and without any amount for AutoBid."
+    },
+    "max_bid_usd": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 30400000,
+     "description": "Max bid in USD per billing event (per impression for impression billing: $60 CPM = 0.06). Omit for maximize_*/target_*."
+    },
+    "target_usd": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "Average cost goal in USD for target_cpc/target_cpa."
+    },
+    "custom_audience_bid_multipliers": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "custom_audience_id": {
+        "type": "string"
+       },
+       "bid_multiplier": {
+        "type": "number",
+        "minimum": 0.1,
+        "maximum": 10
+       }
+      },
+      "required": [
+       "custom_audience_id",
+       "bid_multiplier"
+      ],
+      "additionalProperties": false
+     },
+     "description": "Per-audience bid multipliers (0.1x to 10x), fixed bids only. [] clears them."
+    },
+    "context_hints": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Free-form hints for when ads may show. Update replaces the whole list; [] clears it.",
+     "maxItems": 2000
+    },
+    "product_set": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "product_feed_id": {
+       "type": "string"
+      },
+      "filters": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "field": {
+          "type": "string",
+          "description": "title, body, item_id, offer_id, price, target_url, image_url, product_category, brand, seller_name, external_seller_id, star_rating, condition, age_group, or ads_metadata.<label>."
+         },
+         "operator": {
+          "type": "string",
+          "enum": [
+           "in",
+           "not_in",
+           "gt",
+           "gte",
+           "lt",
+           "lte",
+           "contains",
+           "not_contains",
+           "starts_with"
+          ],
+          "description": "gt/gte/lt/lte only for price and star_rating."
+         },
+         "values": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Strings, also for numbers (\"4.5\")."
+         }
+        },
+        "required": [
+         "field",
+         "operator",
+         "values"
+        ],
+        "additionalProperties": false
+       },
+       "description": "One filter per field. On update this is the complete list; [] removes filters."
+      }
+     },
+     "required": [
+      "product_feed_id"
+     ],
+     "additionalProperties": false,
+     "description": "Product feed filter for product-feed campaigns. On update send the full object; null clears it."
+    },
+    "landing_page_configuration": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "query_string_template": {
+       "type": "string",
+       "maxLength": 2048
+      }
+     },
+     "additionalProperties": false,
+     "description": "Landing page config: {query_string_template} appended to ad target URLs. null clears it on update."
+    },
+    "ad_group_id": {
+     "type": "string"
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "paused",
+      "archived"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "ad_group_id"
+   ]
+  }
+ },
+ {
+  "name": "set_ad_group_state",
+  "description": "Activate, pause, or archive an ad group. Activation can start delivery when parent and child layers are active.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ad_group_id": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "activate",
+      "pause",
+      "archive"
+     ]
+    }
+   },
+   "required": [
+    "ad_group_id",
+    "state"
+   ],
+   "additionalProperties": false
+  }
+ }
+]

@@ -65,20 +65,38 @@ func buildCampaign(ctx context.Context, s *Server, a Args) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	hasProductSet := groupPayload["product_set"] != nil
 	conversionOptimized := a["bidding_type"] == "conversions"
 	if conversionOptimized && groupPayload["billing_event"] != "click" {
 		return "", UserError("Conversion-optimized campaign ad groups must use billing_event='click'. The bid is your CPA input even though billing remains per click.")
 	}
 	campaignArgs := Args{"status": "paused", "confirm_budget": a["confirm_budget"]}
-	copyKeys(campaignArgs, a, "name", "budget_usd", "bidding_type")
-	if hasProductSet {
-		campaignArgs["mode"] = "product_feed"
+	copyKeys(campaignArgs, a, "name", "description", "start_time", "end_time", "budget_usd", "daily_budget_usd",
+		"bidding_type", "objective", "billing_event_type", "mode", "product_feed_id", "business_agent_id",
+		"locations", "countries", "excluded_locations", "excluded_countries", "custom_audience_ids",
+		"excluded_custom_audience_ids", "platforms", "landing_page_configuration")
+	if groupPayload["product_set"] != nil {
+		productSet, err := coerceMapping(groupPayload["product_set"], "ad_group.product_set")
+		if err != nil {
+			return "", err
+		}
+		if !a.Has("mode") {
+			campaignArgs["mode"] = "product_feed"
+		}
+		if campaignArgs["mode"] == "product_feed" && !a.Has("product_feed_id") {
+			campaignArgs["product_feed_id"] = productSet["product_feed_id"]
+		}
 	}
 	if a.Truthy("conversion_event_setting_id") {
 		campaignArgs["conversion_event_setting_ids"] = []any{a["conversion_event_setting_id"]}
 	}
 	campaignBody, err := s.buildCampaignBody(campaignArgs, true)
+	if err != nil {
+		return "", err
+	}
+	groupArgs := Args{"campaign_id": "pending", "status": "paused"}
+	copyKeys(groupArgs, groupPayload, "name", "description", "billing_event", "max_bid_usd", "strategy", "target_usd",
+		"custom_audience_bid_multipliers", "context_hints", "product_set", "landing_page_configuration")
+	adGroupBody, err := s.buildAdGroupBody(groupArgs, true)
 	if err != nil {
 		return "", err
 	}
@@ -103,12 +121,7 @@ func buildCampaign(ctx context.Context, s *Server, a Args) (string, error) {
 	if campaignID == "" {
 		return ok(map[string]any{"created": created, "error": map[string]any{"message": "Campaign was created but no id was returned."}}), nil
 	}
-	groupArgs := Args{"campaign_id": campaignID, "status": "paused"}
-	copyKeys(groupArgs, groupPayload, "name", "billing_event", "max_bid_usd", "context_hints", "product_set")
-	adGroupBody, err := s.buildAdGroupBody(groupArgs, true)
-	if err != nil {
-		return ok(map[string]any{"created": created, "error": toolErrorBody(err)}), nil
-	}
+	adGroupBody["campaign_id"] = campaignID
 	adGroup, err := c.Post(ctx, "/ad_groups", adGroupBody, childIdempotencyKey(idempotencyKey, "ad_group"))
 	if err != nil {
 		return fail(err)

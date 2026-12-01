@@ -1,0 +1,362 @@
+[
+ {
+  "name": "list_ads",
+  "description": "List ads, optionally filtered by ad_group_id or exact name. include=['serving_issues'] adds serving diagnostics.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ad_group_id": {
+     "type": "string",
+     "description": "Parent ad group id."
+    },
+    "name": {
+     "type": "string",
+     "description": "Filter by ad name (3-1000 chars)."
+    },
+    "include": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "serving_issues"
+      ]
+     },
+     "description": "Extra data to include: serving_issues."
+    },
+    "limit": {
+     "type": "integer",
+     "default": 20,
+     "minimum": 1,
+     "maximum": 500
+    },
+    "after": {
+     "type": "string",
+     "description": "Cursor for the next page."
+    },
+    "before": {
+     "type": "string",
+     "description": "Cursor for the previous page."
+    },
+    "order": {
+     "type": "string",
+     "enum": [
+      "asc",
+      "desc"
+     ],
+     "default": "desc"
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "get_ad",
+  "description": "Get one ad by id, including review_status and creative metadata (multi-image ads return creative.images). include=['serving_issues'] adds serving diagnostics.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ad_id": {
+     "type": "string"
+    },
+    "include": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "serving_issues"
+      ]
+     },
+     "description": "Extra data to include: serving_issues."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "ad_id"
+   ]
+  }
+ },
+ {
+  "name": "preview_ad",
+  "description": "Create a temporary (24h) iframe preview of an existing ad; the HTML is in data[0].body. Paused submitted ads can be previewed; draft-only ads cannot.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ad_id": {
+     "type": "string"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "ad_id"
+   ]
+  }
+ },
+ {
+  "name": "get_ad_landing_page_crawl",
+  "description": "Get saved landing-page crawler evidence for an ad (status, final_url, robots.txt result, screenshot_url valid 24h). 404 if no capture exists, 409 while pending. Does not start a crawl.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ad_id": {
+     "type": "string"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "ad_id"
+   ]
+  }
+ },
+ {
+  "name": "upload_creative",
+  "description": "Upload an image by image_url or local file_path and receive a file_id for ad creatives. purpose=account_favicon uploads an account brand favicon (min 128x128; image_url may be the client's website URL); assign it with the account brand tool.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_url": {
+     "type": "string"
+    },
+    "file_path": {
+     "type": "string",
+     "description": "Local image path (stdio, or HTTP when file uploads are allowed)."
+    },
+    "purpose": {
+     "type": "string",
+     "enum": [
+      "account_favicon"
+     ]
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "create_ad",
+  "description": "Create a paused ad. chat_card needs target_url and either file_id (one image) or file_ids (4-6 square images). Ads are created paused; use set_ad_state to activate.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ad_group_id": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string",
+     "description": "3-1000 chars."
+    },
+    "creative_type": {
+     "type": "string",
+     "enum": [
+      "chat_card",
+      "product_ad_template"
+     ]
+    },
+    "title": {
+     "type": "string",
+     "description": "3-50 chars on create."
+    },
+    "body": {
+     "type": "string",
+     "description": "Max 100 chars."
+    },
+    "target_url": {
+     "type": "string",
+     "description": "Destination URL (chat_card), max 2048 chars. On update omit to keep the saved one."
+    },
+    "file_id": {
+     "type": "string",
+     "description": "Single-image file id from upload_creative. Do not combine with file_ids."
+    },
+    "file_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 4,
+     "maxItems": 6,
+     "description": "Multi-image ad: 4-6 distinct square (1:1) file ids from upload_creative, in display order. chat_card only; no file_id, image_crop or price. Needs an account enabled for multiple images."
+    },
+    "image_crop": {
+     "type": "object",
+     "properties": {
+      "x": {
+       "type": "number"
+      },
+      "y": {
+       "type": "number"
+      },
+      "width": {
+       "type": "number"
+      },
+      "height": {
+       "type": "number"
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "x",
+      "y",
+      "width",
+      "height"
+     ]
+    },
+    "price": {
+     "type": "string",
+     "description": "Price text, max 100 chars; {{product.price}} for product_ad_template."
+    },
+    "landing_page_configuration": {
+     "type": "object",
+     "properties": {
+      "query_string_template": {
+       "type": "string",
+       "description": "Query string template appended to the landing page URL, max 2048 chars."
+      }
+     },
+     "additionalProperties": false
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "paused"
+     ],
+     "default": "paused"
+    },
+    "idempotency_key": {
+     "type": "string"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "ad_group_id",
+    "name",
+    "creative_type",
+    "title",
+    "body"
+   ]
+  }
+ },
+ {
+  "name": "update_ad",
+  "description": "Update ad name, creative, landing_page_configuration, or status. If any creative field is sent, creative_type, title and body are required. For multi-image ads, omitting file_ids keeps the images; an explicit array replaces them.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ad_id": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "creative_type": {
+     "type": "string",
+     "enum": [
+      "chat_card",
+      "product_ad_template"
+     ]
+    },
+    "title": {
+     "type": "string",
+     "description": "3-50 chars on create."
+    },
+    "body": {
+     "type": "string",
+     "description": "Max 100 chars."
+    },
+    "target_url": {
+     "type": "string",
+     "description": "Destination URL (chat_card), max 2048 chars. On update omit to keep the saved one."
+    },
+    "file_id": {
+     "type": "string",
+     "description": "Single-image file id from upload_creative. Do not combine with file_ids."
+    },
+    "file_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 4,
+     "maxItems": 6,
+     "description": "Multi-image ad: 4-6 distinct square (1:1) file ids from upload_creative, in display order. chat_card only; no file_id, image_crop or price. Needs an account enabled for multiple images."
+    },
+    "image_crop": {
+     "type": "object",
+     "properties": {
+      "x": {
+       "type": "number"
+      },
+      "y": {
+       "type": "number"
+      },
+      "width": {
+       "type": "number"
+      },
+      "height": {
+       "type": "number"
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "x",
+      "y",
+      "width",
+      "height"
+     ]
+    },
+    "price": {
+     "type": "string",
+     "description": "Price text, max 100 chars; {{product.price}} for product_ad_template."
+    },
+    "landing_page_configuration": {
+     "type": "object",
+     "properties": {
+      "query_string_template": {
+       "type": "string",
+       "description": "Query string template appended to the landing page URL, max 2048 chars."
+      }
+     },
+     "additionalProperties": false
+    },
+    "clear_landing_page_configuration": {
+     "type": "boolean",
+     "description": "Remove the saved landing_page_configuration (sends null)."
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "paused",
+      "archived"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "ad_id"
+   ]
+  }
+ },
+ {
+  "name": "set_ad_state",
+  "description": "Activate, pause, or archive an ad. Activation can start real delivery once parent layers are active. Archiving is not reversible.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ad_id": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "activate",
+      "pause",
+      "archive"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "ad_id",
+    "state"
+   ]
+  }
+ }
+]

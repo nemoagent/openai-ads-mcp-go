@@ -1,0 +1,250 @@
+[
+ {
+  "name": "list_audiences",
+  "description": "List custom audiences. intended_use (+ custom_audience_ids) returns only audiences eligible for that use plus a policy_revision token. matched_count_granularity=granular returns finer matched counts. Each audience has membership_revision.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "intended_use": {
+     "type": "string",
+     "enum": [
+      "inclusion",
+      "exclusion",
+      "bid_multiplier"
+     ]
+    },
+    "custom_audience_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 500
+    },
+    "policy_revision": {
+     "type": "string",
+     "description": "policy_revision token from a previous intended_use response (64 chars)."
+    },
+    "matched_count_granularity": {
+     "type": "string",
+     "enum": [
+      "granular"
+     ]
+    },
+    "limit": {
+     "type": "integer",
+     "default": 20,
+     "minimum": 1,
+     "maximum": 500
+    },
+    "after": {
+     "type": "string",
+     "description": "Cursor for the next page."
+    },
+    "before": {
+     "type": "string",
+     "description": "Cursor for the previous page."
+    },
+    "order": {
+     "type": "string",
+     "enum": [
+      "asc",
+      "desc"
+     ],
+     "default": "desc"
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "get_audience",
+  "description": "Get one custom audience by id: status, matched counts and membership_revision (needed as expected_revision for replace).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "audience_id": {
+     "type": "string"
+    },
+    "matched_count_granularity": {
+     "type": "string",
+     "enum": [
+      "granular"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "audience_id"
+   ]
+  }
+ },
+ {
+  "name": "search_geo",
+  "description": "Search Market locations and region codes; returns ids usable in campaign targeting.locations.include.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "query": {
+     "type": "string"
+    },
+    "limit": {
+     "type": "integer",
+     "default": 20,
+     "minimum": 1,
+     "maximum": 100
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "query"
+   ]
+  }
+ },
+ {
+  "name": "manage_audience",
+  "description": "Manage custom audiences (first-party data you have rights to use only; unsupported for EEA/Switzerland). File flow: action=upload_file (CSV/TXT, uploaded to /uploads) returns file_id, filename, mimetype, file_size; then action=create with those values, or add/remove/replace with file_id. create without file_id makes an empty audience (name+description). add/remove take inline identifiers or file_id (exactly one); remove and replace are destructive; replace needs file_id and expected_revision. merge builds a new independent audience from 2-64 audiences. Membership changes are async: poll with get_operation/list_operations, recover with resume_operation, or cancel_operation before it applies. add/remove/replace/merge send an Idempotency-Key (auto-generated unless idempotency_key is given; a generated key is returned as idempotency_key in the response, reuse it to retry safely). archive is irreversible.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "upload_file",
+      "create",
+      "add",
+      "remove",
+      "replace",
+      "merge",
+      "archive",
+      "list_operations",
+      "get_operation",
+      "cancel_operation",
+      "resume_operation"
+     ]
+    },
+    "audience_id": {
+     "type": "string",
+     "description": "Required for add, remove, replace, archive and operation actions."
+    },
+    "name": {
+     "type": "string",
+     "description": "create/merge: 3-1000 chars."
+    },
+    "description": {
+     "type": "string",
+     "description": "create only."
+    },
+    "file_path": {
+     "type": "string",
+     "description": "upload_file: local .csv or .txt path, max 500000000 bytes."
+    },
+    "file_id": {
+     "type": "string",
+     "description": "File id from upload_file."
+    },
+    "filename": {
+     "type": "string",
+     "description": "create (with file_id, required) / replace (optional): from upload_file."
+    },
+    "mimetype": {
+     "type": "string",
+     "description": "create (with file_id, required) / replace (optional): text/csv or text/plain."
+    },
+    "file_size": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 500000000,
+     "description": "create (with file_id, required) / replace (optional): exact bytes."
+    },
+    "identifier_type": {
+     "type": "string",
+     "enum": [
+      "email",
+      "phone",
+      "email_sha256",
+      "phone_number_sha256",
+      "gaid"
+     ],
+     "description": "File mode: identifier type of a single-type file (default email). Inline mode: default type for plain-string identifiers. gaid is a raw hyphenated Google Advertising ID."
+    },
+    "identifier_resolution": {
+     "type": "string",
+     "enum": [
+      "auto"
+     ],
+     "description": "Use auto for CSVs mixing identifier columns."
+    },
+    "identifiers": {
+     "type": "array",
+     "items": {
+      "oneOf": [
+       {
+        "type": "object",
+        "properties": {
+         "identifier_type": {
+          "type": "string",
+          "enum": [
+           "email",
+           "phone",
+           "email_sha256",
+           "phone_number_sha256",
+           "gaid"
+          ]
+         },
+         "identifier": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "identifier_type",
+         "identifier"
+        ]
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "description": "add/remove inline: objects {identifier_type, identifier} (or plain strings using identifier_type). Mutually exclusive with file_id."
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "membership_revision from get_audience. Optional for add/remove, required for replace."
+    },
+    "custom_audience_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 2,
+     "maxItems": 64,
+     "description": "merge: distinct ready audience ids."
+    },
+    "operation_id": {
+     "type": "string",
+     "description": "get/cancel/resume_operation."
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100,
+     "description": "list_operations."
+    },
+    "cursor": {
+     "type": "string",
+     "description": "list_operations."
+    },
+    "idempotency_key": {
+     "type": "string",
+     "description": "add/remove/replace/merge: reuse the same key to retry safely; omitted = generated and returned in the response as idempotency_key."
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "action"
+   ]
+  }
+ }
+]

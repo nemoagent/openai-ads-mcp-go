@@ -45,3 +45,15 @@ Ads API calls go to `OPENAI_ADS_API_BASE_URL` (default `https://api.ads.openai.c
 ## Resource
 
 `openai-ads://trakkr-visibility` (`text/markdown`): a short briefing on combining paid ChatGPT placements with organic AI-visibility tracking.
+
+## Proxy
+
+Outgoing requests to `api.ads.openai.com` and `bzr.openai.com` (conversions) use the standard proxy variables:
+
+| Variable | Example |
+| --- | --- |
+| `HTTPS_PROXY` | `http://proxy:3128`, `http://user:pass@proxy:3128`, `socks5://user:pass@proxy:1080` |
+| `HTTP_PROXY` | used only for `http://` URLs, so it does not affect the API calls |
+| `NO_PROXY` | comma-separated hosts that bypass the proxy |
+
+Lowercase names (`https_proxy`, `no_proxy`) work too. Supported schemes: `http`, `https`, `socks5`, `socks5h`. With `socks5` the proxy resolves host names. The variables do not affect the server's own `--http` listener.

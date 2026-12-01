@@ -6,6 +6,16 @@ The project started as a port of Trakkr's [openai-ads-mcp](https://github.com/tr
 
 Documentation: [English](docs/en/) | [Русский](docs/ru/)
 
+## Install with an AI agent
+
+Give your agent (Claude Code, Codex, Cursor and others) this instruction: it downloads the release for your platform, checks the checksum, installs the binary and registers the server in the MCP client.
+
+```text
+Install the openai-ads-mcp MCP server following https://raw.githubusercontent.com/nemoagent/openai-ads-mcp-go/main/docs/en/agent-install.md
+```
+
+The file can also be downloaded directly: [English](https://raw.githubusercontent.com/nemoagent/openai-ads-mcp-go/main/docs/en/agent-install.md), [Русский](https://raw.githubusercontent.com/nemoagent/openai-ads-mcp-go/main/docs/ru/agent-install.md).
+
 ## Quick start
 
 Prebuilt binaries for Linux, macOS and Windows (amd64, arm64) are attached to [GitHub releases](https://github.com/nemoagent/openai-ads-mcp-go/releases). To build from source (Go 1.25):
@@ -184,6 +194,7 @@ The tools cover the Ads API v2.3.0 endpoints available with an API key. Delibera
 | --- | --- | --- |
 | Configuration | [docs/en/configuration.md](docs/en/configuration.md) | [docs/ru/configuration.md](docs/ru/configuration.md) |
 | HTTP transport | [docs/en/http.md](docs/en/http.md) | [docs/ru/http.md](docs/ru/http.md) |
+| Agent install | [docs/en/agent-install.md](docs/en/agent-install.md) | [docs/ru/agent-install.md](docs/ru/agent-install.md) |
 | Development | [docs/en/development.md](docs/en/development.md) | [docs/ru/development.md](docs/ru/development.md) |
 
 ## License

@@ -66,3 +66,6 @@ jq -r '.paths | to_entries[] | .key as $p | .value | keys[] | select(. != "param
 1. Обновить `Version` в `internal/ads/version.go`.
 2. Добавить запись в `docs/en/changelog.md` и `docs/ru/changelog.md`.
 3. Закоммитить как `Bump version to X.Y.Z` и поставить тег: `git tag -a vX.Y.Z -m "vX.Y.Z"`.
+4. Запушить тег: `git push origin main vX.Y.Z`. Workflow `Release` на GitHub проверит, что тег совпадает с `Version`, прогонит тесты, соберёт архивы для linux, darwin и windows (amd64, arm64) через `make dist` и опубликует релиз с записью из журнала изменений и `checksums.txt`.
+
+`make build` собирает локальный бинарник, `make test` запускает vet и тесты с `-race`, `make dist` собирает архивы релиза в `dist/`.

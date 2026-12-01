@@ -66,3 +66,6 @@ The version lives in `internal/ads/version.go` and is reported by `--version`, t
 1. Update `Version` in `internal/ads/version.go`.
 2. Add an entry to `docs/en/changelog.md` and `docs/ru/changelog.md`.
 3. Commit as `Bump version to X.Y.Z` and tag it: `git tag -a vX.Y.Z -m "vX.Y.Z"`.
+4. Push the tag: `git push origin main vX.Y.Z`. The `Release` GitHub workflow checks that the tag matches `Version`, runs the tests, builds archives for linux, darwin and windows (amd64, arm64) with `make dist` and publishes a GitHub release with the changelog entry and `checksums.txt`.
+
+`make build` builds the local binary, `make test` runs vet and race tests, `make dist` builds release archives into `dist/`.

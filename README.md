@@ -8,7 +8,7 @@ Documentation: [English](docs/en/) | [Русский](docs/ru/)
 
 ## Quick start
 
-Requires Go 1.25.
+Prebuilt binaries for Linux, macOS and Windows (amd64, arm64) are attached to [GitHub releases](https://github.com/nemoagent/openai-ads-mcp-go/releases). To build from source (Go 1.25):
 
 ```bash
 go build -o openai-ads-mcp ./cmd/openai-ads-mcp

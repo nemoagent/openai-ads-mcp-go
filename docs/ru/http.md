@@ -82,6 +82,6 @@ claude mcp add --transport http openai-ads http://127.0.0.1:8080/mcp \
   --header "X-OpenAI-Ads-API-Key: your_ads_key_here"
 ```
 
-## Не перенесено из TypeScript-сервера
+## Не перенесено из исходного TypeScript-сервера
 
-Hosted-public режим, rate limiting, телеметрия, edge secret, server card и session TTL. Если сервер открывается не только на localhost, настройте TLS и ограничение частоты запросов на обратном прокси.
+По сравнению с исходным сервером Trakkr не реализованы: hosted-public режим, rate limiting, телеметрия, edge secret, server card и session TTL. Если сервер открывается не только на localhost, настройте TLS и ограничение частоты запросов на обратном прокси.

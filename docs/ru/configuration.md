@@ -30,11 +30,11 @@
 ## Модель безопасности
 
 1. Инструменты создания по умолчанию создают объекты на паузе. `build_campaign` создаёт все объекты на паузе.
-2. Инструменты, задающие бюджет, проверяют `OPENAI_ADS_BUDGET_CEILING_USD`, если не передан `confirm_budget=true`.
-3. В режиме readonly инструменты записи скрыты из `tools/list`. Остаются 13 из 27 инструментов. `manage_conversions` остаётся только с действиями `get_event_settings` и `get_insights`, а его аннотации становятся read-only.
+2. Инструменты, задающие бюджет (`create_campaign`, `update_campaign`, `manage_spend_limits`, `build_campaign`), проверяют `OPENAI_ADS_BUDGET_CEILING_USD`, если не передан `confirm_budget=true`.
+3. В режиме readonly инструменты записи скрыты из `tools/list`. Остаются 27 из 45 инструментов. `manage_spend_limits` (`list`), `manage_conversions` (`get_event_settings`, `get_insights`, `list_pixels`, `list_events`) и `manage_audience` (`list_operations`, `get_operation`) остаются только с этими действиями чтения, а их аннотации становятся read-only.
 4. Приём событий конверсий никогда не логирует пользовательские данные. `send_conversions` принимает `validate_only=true` для локальной проверки пачки без отправки.
 
-Инструменты, которые могут изменить расходы или удалить данные (`create_campaign`, `update_campaign`, `set_campaign_state`, `set_ad_group_state`, `set_ad_state`, `manage_audience`, `build_campaign`), помечены `destructiveHint: true`. Инструменты чтения помечены `readOnlyHint` и `idempotentHint`.
+Инструменты, которые могут изменить расходы или удалить данные (`manage_account`, `manage_spend_limits`, `create_campaign`, `update_campaign`, `set_campaign_state`, `set_ad_group_state`, `set_ad_state`, `manage_audience`, `manage_feeds`, `manage_lead_sync_subscriptions`, `build_campaign`), помечены `destructiveHint: true`. Инструменты чтения помечены `readOnlyHint` и `idempotentHint`.
 
 Рекомендуемый порядок: `get_account`, затем кампании и insights, затем создание новых кампаний на паузе, проверка и явная активация каждого уровня.
 

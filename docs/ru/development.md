@@ -20,39 +20,39 @@ go install ./cmd/openai-ads-mcp
 | `internal/ads/config.go` | `Config` и `ConfigFromEnv`. |
 | `internal/ads/client.go` | HTTP-клиент к API, base URL, версия, проверка base URL, загрузка файлов. |
 | `internal/ads/core.go`, `helpers.go`, `response.go` | Помощники для аргументов, ограничение бюджета, форматирование ответов и ошибок. |
-| `internal/ads/account.go`, `campaigns.go`, `adgroups.go`, `ads.go`, `insights.go`, `audiences.go`, `conversions.go` | Обработчики инструментов, по файлу на область. |
+| `internal/ads/account.go`, `campaigns.go`, `adgroups.go`, `ads.go`, `insights.go`, `audiences.go`, `conversions.go`, `feeds.go`, `leads.go`, `partner.go`, `helpers.go` | Обработчики инструментов, по файлу на область. |
 | `internal/ads/resource.go` | Ресурс `openai-ads://trakkr-visibility`. |
-| `internal/ads/tools.json` | Встроенные имена, описания и входные схемы инструментов. |
+| `internal/ads/schemas/*.json` | Встроенные имена, описания и входные схемы инструментов, по файлу на область. |
 | `internal/httpserver/` | Обёртка streamable HTTP: авторизация, CORS, проверка origin, лимиты, health. Тесты в `server_test.go`. |
 
 ## Схемы инструментов
 
-`internal/ads/tools.json` встраивается через `//go:embed` и является единственным источником имён, описаний и входных схем инструментов, поэтому они совпадают с TypeScript-сервером. Это массив `{name, description, inputSchema, annotations}`. При старте `Server.MCP()` регистрирует каждый инструмент из `AllTools()`, разрешённый конфигурацией, берёт описание и схему из JSON, а аннотации вычисляет в Go по флагам `Tool` (поле `annotations` в JSON не используется). Инструмент без записи в схемах приводит к panic при старте.
+Имена, описания и входные схемы инструментов лежат в `internal/ads/schemas/<group>.json`, по одному файлу на каждый Go-файл в `internal/ads` (`account.json`, `campaigns.json`, `adgroups.json`, `ads.json`, `insights.json`, `audiences.json`, `conversions.json`, `feeds.json`, `leads.json`, `partner.json`, `helpers.json`). Они встраиваются через `//go:embed schemas/*.json`; каждый файл — массив `{name, description, inputSchema}`. Схемы поддерживаются вручную по официальному OpenAI Ads API (OpenAPI v2.3.0); перегенерации из TypeScript-сервера больше нет, файла `tools.json` тоже нет.
 
-Перегенерация из `tools/list` TypeScript-сервера (сначала соберите `typescript/`), с удалением ключа `$schema`; затем проверьте diff и скопируйте результат в `internal/ads/tools.json`:
-
-```bash
-(printf '%s\n' \
-  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"gen","version":"0"}}}' \
-  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'; sleep 2) \
-  | OPENAI_ADS_API_KEY=x node ../openai-ads-mcp/typescript/dist/index.js 2>/dev/null \
-  | jq 'select(.id==2).result.tools | map({name,description,inputSchema: (.inputSchema|del(."$schema"))})' \
-  > /tmp/tools.json
-```
-
-Поле `annotations`, уже присутствующее в `tools.json`, Go-код не читает, поэтому в перегенерированном файле его можно не указывать.
+`AllTools()` регистрирует группы в порядке: account, campaigns, ad groups, ads, insights, audiences, conversions, feeds, leads, partner, helpers. При старте `Server.MCP()` загружает все файлы схем, регистрирует каждый инструмент, разрешённый конфигурацией (инструменты записи в режиме readonly пропускаются, если у них нет `ReadonlyActions`), а аннотации вычисляет в Go по флагам `Tool`. Инструмент без записи в схемах приводит к panic при старте. `TestSchemasMatchTools` (`internal/ads/server_test.go`) падает, если у инструмента нет схемы, у схемы нет инструмента, имена дублируются, описание пустое или входная схема не объект.
 
 ## Добавление инструмента
 
-1. Добавьте инструмент в TypeScript-сервер и перегенерируйте `tools.json` (см. выше).
+1. Добавьте запись `{name, description, inputSchema}` в подходящий `internal/ads/schemas/<group>.json` (у inputSchema должен быть `"type": "object"`).
 2. Напишите `Handler` (`func(ctx, *Server, Args) (string, error)`) в подходящем файле `internal/ads/`. Для простых вызовов API используйте `s.apiCall`. Возвращённая ошибка превращается в `{"error":true,...}` с `isError`.
-3. Добавьте запись `Tool{Name, Writes, Destructive, ClosedWorld, ReadonlyActions, Handler}` в список инструментов этого файла (`accountTools`, `campaignTools`, ...). `Writes: true` ставится для всего, что меняет состояние: такие инструменты скрываются в режиме readonly. `ReadonlyActions` оставляет инструмент записи видимым с ограниченным набором действий.
-4. Сохраняйте порядок групп в `AllTools()` как в оригинале.
+3. Добавьте запись `Tool{Name, Writes, Destructive, ClosedWorld, ReadonlyActions, Handler}` в список инструментов этого файла (`accountTools`, `campaignTools`, ...). `Writes: true` ставится для всего, что меняет состояние: такие инструменты скрываются в режиме readonly. `ReadonlyActions` оставляет инструмент записи видимым с ограниченным набором действий; обработчик должен отклонять остальные действия в режиме readonly.
+4. Для новой группы добавьте её список в `AllTools()` в `server.go` и новый `schemas/<group>.json`.
+5. Обновите числа инструментов в тестах (`server_test.go`) и в документации.
+
+## Проверка покрытия по спецификации
+
+Скачайте спецификацию, выведите список операций и сравните с endpoint'ами, которые используются в `internal/ads`:
+
+```bash
+curl -s https://developers.openai.com/ads/openapi.json -o /tmp/ads_openapi.json
+jq -r '.paths | to_entries[] | .key as $p | .value | keys[] | select(. != "parameters") | "\(ascii_upcase) \($p)"' /tmp/ads_openapi.json | sort
+```
+
+Намеренно не реализованы endpoint'ы только для AdsOAuth: `GET /me`, `POST /ad_account_creation_sessions` и `/sandbox/ad_eligibility_jobs*` (сервер аутентифицируется API-ключом). Всё остальное, чего нет в коде, — пробел покрытия.
 
 ## Тесты
 
 `go test ./...` покрывает два пакета:
 
-- `internal/ads` (`server_test.go`, `helpers_test.go`): порядок и число инструментов, режим readonly, аннотации, потолок бюджета, смену состояния, пагинацию, `build_campaign`, `send_conversions`, insights, формат ошибок и защиту от переопределения base URL. В тестах `ads.Server.NewClient` заменяется для подмены API.
+- `internal/ads` (`server_test.go`, `helpers_test.go`): порядок и число инструментов, согласованность схем (`TestSchemasMatchTools`), режим readonly, аннотации, потолок бюджета, смену состояния, пагинацию, `build_campaign`, `send_conversions`, insights, формат ошибок и защиту от переопределения base URL. В тестах `ads.Server.NewClient` заменяется для подмены API.
 - `internal/httpserver` (`server_test.go`): режим записи требует токен, коды ответа и тела ошибок, флаг `readonly` в health, полная MCP-сессия с учётными данными на каждый запрос.

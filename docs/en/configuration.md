@@ -30,11 +30,11 @@ Variables that only affect HTTP are listed in [http.md](http.md).
 ## Safety model
 
 1. Create tools default to paused. `build_campaign` creates every object paused.
-2. Budget-setting tools enforce `OPENAI_ADS_BUDGET_CEILING_USD` unless `confirm_budget=true`.
-3. In readonly mode write tools are hidden from `tools/list`. 13 of 27 tools stay. `manage_conversions` stays with only the `get_event_settings` and `get_insights` actions, and its annotations switch to read-only.
+2. Budget-setting tools (`create_campaign`, `update_campaign`, `manage_spend_limits`, `build_campaign`) enforce `OPENAI_ADS_BUDGET_CEILING_USD` unless `confirm_budget=true`.
+3. In readonly mode write tools are hidden from `tools/list`. 27 of 45 tools stay. `manage_spend_limits` (`list`), `manage_conversions` (`get_event_settings`, `get_insights`, `list_pixels`, `list_events`) and `manage_audience` (`list_operations`, `get_operation`) stay with only those read actions, and their annotations switch to read-only.
 4. Conversion event ingestion never logs user data. `send_conversions` accepts `validate_only=true` to test a batch locally without ingesting it.
 
-Tools that can change spend or delete data (`create_campaign`, `update_campaign`, `set_campaign_state`, `set_ad_group_state`, `set_ad_state`, `manage_audience`, `build_campaign`) carry `destructiveHint: true`. Read tools carry `readOnlyHint` and `idempotentHint`.
+Tools that can change spend or delete data (`manage_account`, `manage_spend_limits`, `create_campaign`, `update_campaign`, `set_campaign_state`, `set_ad_group_state`, `set_ad_state`, `manage_audience`, `manage_feeds`, `manage_lead_sync_subscriptions`, `build_campaign`) carry `destructiveHint: true`. Read tools carry `readOnlyHint` and `idempotentHint`.
 
 Recommended workflow: `get_account`, then campaigns and insights, then build new campaigns paused, review them, and activate each layer explicitly.
 
